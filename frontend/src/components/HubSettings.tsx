@@ -14,7 +14,7 @@ export default function HubSettings() {
 
     return (
         <Section id="hub" title={t('hubLogin.settingsTitle')}>
-            <p className="text-slate-400 text-sm mb-3">{t('hubLogin.settingsIntro')}</p>
+            <p className="text-muted text-sm mb-3">{t('hubLogin.settingsIntro')}</p>
             {hubUrl && <a href={hubUrl} className="btn-primary inline-block">{t('hubLogin.open')}</a>}
         </Section>
     );

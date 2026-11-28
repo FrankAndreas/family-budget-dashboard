@@ -97,17 +97,17 @@ export default function YearlyBills() {
         notes: bill.notes ?? ''
     });
 
-    const input = 'w-full p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+    const input = 'w-full p-2 rounded bg-field border border-line-strong text-ink';
 
     return (
         <div className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="glass-card p-6">
-                    <h2 className="text-sky-400 text-lg font-semibold mb-2">{t('bills.perYear')}</h2>
+                    <h2 className="text-accent text-lg font-semibold mb-2">{t('bills.perYear')}</h2>
                     <p className="text-3xl font-bold">{money(yearly)}</p>
                 </div>
                 <div className="glass-card p-6">
-                    <h2 className="text-emerald-400 text-lg font-semibold mb-2">{t('bills.putAside')}</h2>
+                    <h2 className="text-success text-lg font-semibold mb-2">{t('bills.putAside')}</h2>
                     {Object.keys(perPerson).length === 0 ? <p className="text-3xl font-bold">{money(0)}</p> : (
                         Object.entries(perPerson).map(([id, amount]) => (
                             <p key={id} className="text-xl font-bold">{nameOf(id)}: {money(amount)}</p>
@@ -123,10 +123,10 @@ export default function YearlyBills() {
                         <button onClick={() => setForm(emptyForm(user.id))} className="btn-primary text-sm">{t('bills.add')}</button>
                     )}
                 </div>
-                {error && <p role="alert" className="mb-3 text-red-300">{error}</p>}
+                {error && <p role="alert" className="mb-3 text-danger">{error}</p>}
 
                 {form && (
-                    <form ref={formRef} onSubmit={save} className="scroll-mt-4 mb-6 p-4 bg-slate-800/30 rounded-lg grid gap-2 md:grid-cols-2">
+                    <form ref={formRef} onSubmit={save} className="scroll-mt-4 mb-6 p-4 bg-surface rounded-lg grid gap-2 md:grid-cols-2">
                         <input className={input} placeholder={t('bills.namePlaceholder')} value={form.name}
                             onChange={(e) => setForm({ ...form, name: e.target.value })} aria-label={t('bills.name')} required />
                         <input className={input} type="number" step="0.01" min="0.01" placeholder={t('bills.amountPlaceholder')} value={form.amount}
@@ -145,30 +145,30 @@ export default function YearlyBills() {
                             onChange={(e) => setForm({ ...form, notes: e.target.value })} aria-label={t('bills.notes')} />
                         <div className="flex gap-2 md:col-span-2">
                             <button type="submit" className="btn-primary flex-1">{form.id ? t('common.save') : t('bills.addBill')}</button>
-                            <button type="button" onClick={() => setForm(null)} className="px-4 text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                            <button type="button" onClick={() => setForm(null)} className="px-4 text-muted hover:text-ink">{t('common.cancel')}</button>
                         </div>
                     </form>
                 )}
 
                 {bills.length === 0 ? (
                     <div className="text-center py-8">
-                        <p className="text-slate-400">{t('bills.none')}</p>
-                        <p className="text-sm text-slate-400 mt-2 max-w-lg mx-auto">{t('bills.emptyHint')}</p>
+                        <p className="text-muted">{t('bills.none')}</p>
+                        <p className="text-sm text-muted mt-2 max-w-lg mx-auto">{t('bills.emptyHint')}</p>
                     </div>
                 ) : (
                     <div className="space-y-2">
                         {bills.map(bill => (
                             <div key={bill.id} className={`p-3 rounded-lg flex flex-wrap justify-between gap-2 ${bill.due_soon
-                                ? 'bg-amber-500/10 border border-amber-500/40'
-                                : 'bg-slate-800/30'}`}>
+                                ? 'bg-warning/10 border border-warning/40'
+                                : 'bg-surface'}`}>
                                 <div>
                                     <p className="font-semibold">
                                         {bill.name}
                                         {bill.due_soon && (
-                                            <span className="ml-2 text-xs font-normal px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">{t('bills.dueSoon')}</span>
+                                            <span className="ml-2 text-xs font-normal px-2 py-0.5 rounded-full bg-warning/20 text-warning">{t('bills.dueSoon')}</span>
                                         )}
                                     </p>
-                                    <p className="text-sm text-slate-400">
+                                    <p className="text-sm text-muted">
                                         {t('bills.due', { month: bill.next_due ? formatMonth(bill.next_due) : '' })}
                                         {' · '}
                                         {bill.split_id
@@ -179,11 +179,11 @@ export default function YearlyBills() {
                                 <div className="flex items-center gap-3">
                                     <div className="text-right">
                                         <p className="font-bold">{money(bill.amount)}</p>
-                                        <p className="text-xs text-slate-400">{t('common.perMonth', { amount: money(bill.monthly) })}</p>
+                                        <p className="text-xs text-muted">{t('common.perMonth', { amount: money(bill.monthly) })}</p>
                                     </div>
                                     {canChange(bill) && (<>
-                                        <button onClick={() => edit(bill)} className="text-slate-400 hover:text-blue-400" aria-label={t('bills.edit')}>✎</button>
-                                        <button onClick={() => remove(bill)} className="text-slate-400 hover:text-red-400" aria-label={t('bills.delete')}>✕</button>
+                                        <button onClick={() => edit(bill)} className="text-muted hover:text-accent" aria-label={t('bills.edit')}>✎</button>
+                                        <button onClick={() => remove(bill)} className="text-muted hover:text-danger" aria-label={t('bills.delete')}>✕</button>
                                     </>)}
                                 </div>
                             </div>

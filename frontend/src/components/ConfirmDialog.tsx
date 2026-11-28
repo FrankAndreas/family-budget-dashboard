@@ -47,17 +47,17 @@ export default function ConfirmHost() {
     return (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4">
             <button type="button" aria-label={t('common.cancel')} tabIndex={-1} onClick={() => answer(false)}
-                className="absolute inset-0 bg-black/60 cursor-default" />
+                className="absolute inset-0 bg-page/60 cursor-default" />
             <div ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby="confirm-message"
-                className="relative w-full max-w-md rounded-2xl border border-slate-600 bg-slate-900 p-5 shadow-2xl">
-                <p id="confirm-message" className="text-slate-100 mb-5 whitespace-pre-line">{request.message}</p>
+                className="relative w-full max-w-md rounded-2xl border border-line bg-surface-strong p-5 shadow-2xl">
+                <p id="confirm-message" className="text-ink mb-5 whitespace-pre-line">{request.message}</p>
                 <div className="flex justify-end gap-2">
                     <button type="button" onClick={() => answer(false)} className="btn-secondary" data-testid="confirm-no">
                         {t('common.cancel')}
                     </button>
                     <button ref={yes} type="button" onClick={() => answer(true)} data-testid="confirm-yes"
                         className={danger
-                            ? 'px-4 py-2 rounded-lg font-semibold bg-red-700 hover:bg-red-800 text-white'
+                            ? 'px-4 py-2 rounded-lg font-semibold bg-danger hover:opacity-90 text-page'
                             : 'btn-primary'}>
                         {request.confirmLabel ?? t('common.delete')}
                     </button>

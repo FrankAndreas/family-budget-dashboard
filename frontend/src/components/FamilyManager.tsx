@@ -56,32 +56,32 @@ export default function FamilyManager() {
 
     return (
         <Section id="family" title={t('family.title')}>
-            <p className="text-slate-400 mb-6 text-sm">{t('family.intro')}</p>
+            <p className="text-muted mb-6 text-sm">{t('family.intro')}</p>
 
             {(error || notice) && (
                 <div className={`mb-4 p-3 rounded-lg flex justify-between items-center border ${error
-                    ? 'bg-red-500/20 border-red-500/50 text-red-300'
-                    : 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                    ? 'bg-danger/20 border-danger/50 text-danger'
+                    : 'bg-success/20 border-success/50 text-success'
                     }`}>
                     <span>{error || notice}</span>
-                    <button onClick={() => { setError(''); setNotice(''); }} className="hover:text-white" aria-label={t('family.dismiss')}>✕</button>
+                    <button onClick={() => { setError(''); setNotice(''); }} className="hover:text-ink" aria-label={t('family.dismiss')}>✕</button>
                 </div>
             )}
 
             <div className="space-y-3 mb-8">
                 {members.map(member => (
-                    <div key={member.id} className="p-4 bg-slate-800/30 rounded-lg">
+                    <div key={member.id} className="p-4 bg-surface rounded-lg">
                         <div className="flex flex-wrap justify-between items-center gap-3">
                             <div>
                                 <h3 className="font-semibold">
                                     {member.username}
-                                    {member.id === user?.id && <span className="ml-2 text-xs font-normal text-slate-400">{t('family.you')}</span>}
+                                    {member.id === user?.id && <span className="ml-2 text-xs font-normal text-muted">{t('family.you')}</span>}
                                 </h3>
-                                <p className="text-sm text-slate-400">{describe(member)}</p>
+                                <p className="text-sm text-muted">{describe(member)}</p>
                             </div>
                             <div className="flex gap-3 text-sm">
                                 {member.role === 'CHILD' && member.has_allowance && (
-                                    <button onClick={() => void setAllowance(member, false)} className="text-slate-400 hover:text-white">
+                                    <button onClick={() => void setAllowance(member, false)} className="text-muted hover:text-ink">
                                         {t('family.removeAllowance')}
                                     </button>
                                 )}

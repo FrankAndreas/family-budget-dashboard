@@ -7,7 +7,7 @@ import { ask } from '../confirm';
 
 type Usage = Record<string, { items: number; budgets: number; assets: number; article_rules: number }>;
 
-const field = 'p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+const field = 'p-2 rounded bg-field border border-line-strong text-ink';
 
 // Settings → Tags (parents): what receipt items are for (Velo, Garten, ...), across categories (issue #56)
 export default function TagManager() {
@@ -72,8 +72,8 @@ export default function TagManager() {
 
     return (
         <Section id="tags" title={t('tags.title')}>
-            <p className="text-sm text-slate-400 mb-4">{t('tags.intro')}</p>
-            {error && <p role="alert" className="text-red-400 text-sm mb-3">{error}</p>}
+            <p className="text-sm text-muted mb-4">{t('tags.intro')}</p>
+            {error && <p role="alert" className="text-danger text-sm mb-3">{error}</p>}
 
             <form onSubmit={add} className="flex flex-wrap gap-2 mb-4">
                 <input aria-label={t('tags.newName')} placeholder={t('tags.newPlaceholder')} value={form.name}
@@ -84,10 +84,10 @@ export default function TagManager() {
                 <button type="submit" className="btn-primary text-sm">{t('tags.add')}</button>
             </form>
 
-            {tags.length === 0 && <p className="text-sm text-slate-400">{t('tags.none')}</p>}
+            {tags.length === 0 && <p className="text-sm text-muted">{t('tags.none')}</p>}
             <ul className="space-y-1">
                 {tags.map(tag => (
-                    <li key={tag.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2 rounded bg-slate-800/30 text-sm">
+                    <li key={tag.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2 rounded bg-surface text-sm">
                         {editing?.id === tag.id ? (
                             <form onSubmit={save} className="flex flex-wrap gap-2 flex-1">
                                 <input aria-label={t('tags.iconOf', { name: tag.name })} value={editing.icon} maxLength={8}
@@ -95,12 +95,12 @@ export default function TagManager() {
                                 <input aria-label={t('tags.nameOf', { name: tag.name })} value={editing.name} maxLength={50} required
                                     onChange={e => setEditing({ ...editing, name: e.target.value })} className={`${field} flex-1 min-w-40`} />
                                 <button type="submit" className="btn-primary text-xs">{t('common.save')}</button>
-                                <button type="button" onClick={() => setEditing(null)} className="text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                                <button type="button" onClick={() => setEditing(null)} className="text-muted hover:text-ink">{t('common.cancel')}</button>
                             </form>
                         ) : (<>
                             <span className="w-6 text-center">{tag.icon}</span>
                             <span className="flex-1">{tag.name}</span>
-                            {describe(tag) && <span className="text-slate-400">{describe(tag)}</span>}
+                            {describe(tag) && <span className="text-muted">{describe(tag)}</span>}
                             <button onClick={() => setEditing({ id: tag.id, name: tag.name, icon: tag.icon ?? '' })}
                                 className="link-edit">{t('common.edit')}</button>
                             {!usage[tag.id]?.budgets && (

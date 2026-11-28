@@ -6,7 +6,7 @@
     "dev": "vite",
     "prebuild": "npm run theme:copy",
     "build": "tsc -b && vite build",
-    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0 && npm run check-texts",
+    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0 && npm run check-texts && npm run check-colors",
     "preview": "vite preview",
     "type-check": "tsc -b",
     "check-texts": "node scripts/check-texts.mjs",

@@ -9,7 +9,7 @@ interface Rule { id: string; name: string; category_id: string; category: string
 // What a booking proposed; rule: the rule it would change
 interface Suggestion extends Rule { rule: { category: string; tag_ids: string[] } | null }
 
-const field = 'p-2 rounded bg-slate-800/50 border border-slate-500 text-white text-sm';
+const field = 'p-2 rounded bg-field border border-line-strong text-ink text-sm';
 
 // Article rules: what a receipt article (its whole name) is booked as by the Migros import; learnt on import, a few
 // hundred after a while, so the list is searched
@@ -83,15 +83,15 @@ export default function ArticleRules({ version }: { version: number }) {
     return (
         <div className="mt-6">
             <h4 className="font-semibold mb-1">{t('articleRules.title')}</h4>
-            <p className="text-sm text-slate-400 mb-2">{t('articleRules.intro')}</p>
-            {message && <p role="alert" className="text-sm text-red-300 mb-2">{message}</p>}
+            <p className="text-sm text-muted mb-2">{t('articleRules.intro')}</p>
+            {message && <p role="alert" className="text-sm text-danger mb-2">{message}</p>}
             {suggestions.length > 0 && (
-                <div className="mb-4 p-3 rounded-lg border border-amber-500/40 bg-amber-500/10">
+                <div className="mb-4 p-3 rounded-lg border border-warning/40 bg-warning/10">
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
-                        <h5 className="font-semibold text-amber-200">{t('articleRules.suggestions', { count: suggestions.length })}</h5>
+                        <h5 className="font-semibold text-warning">{t('articleRules.suggestions', { count: suggestions.length })}</h5>
                         <button className="btn-primary text-xs" onClick={addAll}>{t('articleRules.addAll')}</button>
                     </div>
-                    <p className="text-sm text-slate-400 mb-2">{t('articleRules.suggestionsIntro')}</p>
+                    <p className="text-sm text-muted mb-2">{t('articleRules.suggestionsIntro')}</p>
                     <ul className="space-y-2 text-sm">
                         {suggestions.map(s => (
                             <li key={s.id} className="flex flex-wrap items-center gap-2">
@@ -104,7 +104,7 @@ export default function ArticleRules({ version }: { version: number }) {
                                     const on = s.tag_ids.includes(tag.id);
                                     return (
                                         <label key={tag.id} className={`px-2 py-0.5 rounded-full text-xs cursor-pointer border ${on
-                                            ? 'bg-amber-500/20 border-amber-400 text-amber-200' : 'border-slate-600 text-slate-400'}`}>
+                                            ? 'bg-warning/20 border-warning text-warning' : 'border-line text-muted'}`}>
                                             <input type="checkbox" className="sr-only" checked={on}
                                                 aria-label={t('articleRules.suggestionTag', { tag: tag.name, name: s.name })}
                                                 onChange={() => changeSuggestion(s.id, {
@@ -114,10 +114,10 @@ export default function ArticleRules({ version }: { version: number }) {
                                         </label>
                                     );
                                 })}
-                                {s.rule && <span className="text-xs text-slate-400">{t('articleRules.changesRule', { category: s.rule.category })}</span>}
-                                <button className="text-blue-400 hover:underline" onClick={() => add(s)}
+                                {s.rule && <span className="text-xs text-muted">{t('articleRules.changesRule', { category: s.rule.category })}</span>}
+                                <button className="text-accent hover:underline" onClick={() => add(s)}
                                     aria-label={t('articleRules.add', { name: s.name })}>{t('articleRules.addShort')}</button>
-                                <button className="text-slate-400 hover:text-red-400" onClick={() => ignore(s)}
+                                <button className="text-muted hover:text-danger" onClick={() => ignore(s)}
                                     aria-label={t('articleRules.ignore', { name: s.name })}>{t('articleRules.ignoreShort')}</button>
                             </li>
                         ))}
@@ -125,18 +125,18 @@ export default function ArticleRules({ version }: { version: number }) {
                 </div>
             )}
             {rules.length === 0 ? (
-                <p className="text-sm text-slate-400">{t('articleRules.none')}</p>
+                <p className="text-sm text-muted">{t('articleRules.none')}</p>
             ) : (<>
                 <input className={`${field} w-full mb-2`} value={query} onChange={e => setQuery(e.target.value)}
                     aria-label={t('articleRules.search')} placeholder={t('articleRules.search')} />
                 {query.trim() === '' ? (
-                    <p className="text-sm text-slate-400">{t('articleRules.count', { count: rules.length })}</p>
+                    <p className="text-sm text-muted">{t('articleRules.count', { count: rules.length })}</p>
                 ) : shown.length === 0 ? (
-                    <p className="text-sm text-slate-400">{t('articleRules.noMatch')}</p>
+                    <p className="text-sm text-muted">{t('articleRules.noMatch')}</p>
                 ) : (
                     <ul className="space-y-1 text-sm">
                         {shown.map(rule => editing?.id === rule.id ? (
-                            <li key={rule.id} className="flex flex-wrap items-center gap-2 p-2 rounded bg-slate-800/30">
+                            <li key={rule.id} className="flex flex-wrap items-center gap-2 p-2 rounded bg-surface">
                                 <span className="min-w-0 break-words">{rule.name}</span>
                                 <select className={field} value={editing.category_id} aria-label={t('articleRules.category')}
                                     onChange={e => setEditing({ ...editing, category_id: e.target.value })}>
@@ -147,7 +147,7 @@ export default function ArticleRules({ version }: { version: number }) {
                                     const on = editing.tag_ids.includes(tag.id);
                                     return (
                                         <label key={tag.id} className={`px-2 py-0.5 rounded-full text-xs cursor-pointer border ${on
-                                            ? 'bg-amber-500/20 border-amber-400 text-amber-200' : 'border-slate-600 text-slate-400'}`}>
+                                            ? 'bg-warning/20 border-warning text-warning' : 'border-line text-muted'}`}>
                                             <input type="checkbox" className="sr-only" checked={on}
                                                 aria-label={t('articleRules.tag', { tag: tag.name })}
                                                 onChange={() => setEditing({
@@ -159,17 +159,17 @@ export default function ArticleRules({ version }: { version: number }) {
                                     );
                                 })}
                                 <button className="btn-primary text-xs" onClick={save}>{t('common.save')}</button>
-                                <button className="text-slate-400 hover:text-white" onClick={() => setEditing(null)}>{t('common.cancel')}</button>
+                                <button className="text-muted hover:text-ink" onClick={() => setEditing(null)}>{t('common.cancel')}</button>
                             </li>
                         ) : (
                             <li key={rule.id} className="flex flex-wrap items-center gap-2">
                                 <span className="flex-1 min-w-0 break-words">
                                     {rule.name} → {rule.category}
-                                    {rule.tag_ids.length > 0 && <span className="text-slate-400"> · {rule.tag_ids.map(tagName).join(', ')}</span>}
+                                    {rule.tag_ids.length > 0 && <span className="text-muted"> · {rule.tag_ids.map(tagName).join(', ')}</span>}
                                 </span>
-                                <button className="text-slate-400 hover:text-blue-400" onClick={() => setEditing(rule)}
+                                <button className="text-muted hover:text-accent" onClick={() => setEditing(rule)}
                                     aria-label={t('articleRules.edit', { name: rule.name })}>{t('common.edit')}</button>
-                                <button className="text-slate-400 hover:text-red-400" onClick={() => remove(rule)}
+                                <button className="text-muted hover:text-danger" onClick={() => remove(rule)}
                                     aria-label={t('articleRules.delete', { name: rule.name })}>{t('common.delete')}</button>
                             </li>
                         ))}

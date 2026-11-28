@@ -62,10 +62,10 @@ interface Status {
 }
 
 const STATUS_STYLE: Record<PreviewRow['status'], string> = {
-    ok: 'text-emerald-300',
-    duplicate: 'text-yellow-300',
-    error: 'text-red-300',
-    skipped: 'text-slate-400',
+    ok: 'text-success',
+    duplicate: 'text-warning',
+    error: 'text-danger',
+    skipped: 'text-muted',
 };
 
 // The file, the duplicates the user chose to book anyway and the changed categories, as the import endpoints expect them
@@ -258,23 +258,23 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
     return (
         <div className="mb-8">
             <h3 className="text-lg font-semibold mb-4">{t('importing.title')}</h3>
-            <p className="text-slate-400 mb-3">{t('importing.intro')}</p>
+            <p className="text-muted mb-3">{t('importing.intro')}</p>
             <div className="flex flex-wrap gap-3 mb-4 text-sm">
-                <button className="text-blue-400 hover:underline" onClick={() => download('/api/v1/import/template.csv', 'budget-import-template.csv')}>
+                <button className="text-accent hover:underline" onClick={() => download('/api/v1/import/template.csv', 'budget-import-template.csv')}>
                     {t('importing.csvTemplate')}
                 </button>
-                <button className="text-blue-400 hover:underline" onClick={() => download('/api/v1/import/schema', 'budget-import-schema.json')}>
+                <button className="text-accent hover:underline" onClick={() => download('/api/v1/import/schema', 'budget-import-schema.json')}>
                     {t('importing.jsonSchema')}
                 </button>
             </div>
 
             {status && (
                 <div role={status.kind === 'success' ? 'status' : 'alert'} className={`mb-4 p-3 rounded-lg flex justify-between items-center border ${status.kind === 'success'
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                    : 'bg-red-500/20 border-red-500/50 text-red-300'
+                    ? 'bg-success/20 border-success/50 text-success'
+                    : 'bg-danger/20 border-danger/50 text-danger'
                     }`}>
                     <span>{status.text}</span>
-                    <button onClick={() => setStatus(null)} className="hover:text-white" aria-label={t('importing.dismiss')}>✕</button>
+                    <button onClick={() => setStatus(null)} className="hover:text-ink" aria-label={t('importing.dismiss')}>✕</button>
                 </div>
             )}
 
@@ -284,15 +284,15 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
                 aria-label={t('importing.file')}
                 onChange={handleFile}
                 disabled={busy}
-                className="block w-full text-sm text-slate-400
+                className="block w-full text-sm text-muted
             file:mr-4 file:py-2 file:px-4
             file:rounded file:border-0
             file:text-sm file:font-semibold
-            file:bg-blue-500/20 file:text-blue-400
-            hover:file:bg-blue-500/30
+            file:bg-accent/20 file:text-accent
+            hover:file:bg-accent/30
             file:cursor-pointer cursor-pointer"
             />
-            {busy && <p className="mt-2 text-blue-400">{t('importing.checking')}</p>}
+            {busy && <p className="mt-2 text-accent">{t('importing.checking')}</p>}
 
             {migros && (
                 <MigrosImport key={migrosRound} file={migros}
@@ -306,19 +306,19 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
 
             {preview && file && (
                 <div className="mt-4">
-                    <p className="text-sm text-slate-300 mb-2">
+                    <p className="text-sm text-ink mb-2">
                         <strong>{file.name}</strong>: {t('importing.ready', { count: preview.ok })}
                         {preview.duplicates > 0 && t('importing.alreadyBooked', { count: preview.duplicates })}
-                        {preview.errors > 0 && <span className="text-red-300">{t('importing.withErrors', { count: preview.errors })}</span>}
+                        {preview.errors > 0 && <span className="text-danger">{t('importing.withErrors', { count: preview.errors })}</span>}
                         {(preview.skipped ?? 0) > 0 && t('importing.skippedRows', { count: preview.skipped })}
                     </p>
-                    {aiMessage && <p role="status" className="text-sm text-amber-300 mb-2">{aiMessage}</p>}
+                    {aiMessage && <p role="status" className="text-sm text-warning mb-2">{aiMessage}</p>}
                     {preview.balances && preview.balances.length > 0 && (
                         <ul className="mb-2 text-sm space-y-1">
                             {preview.balances.map(b => {
                                 const differs = b.file_balance !== null && Math.abs(b.file_balance - b.app_balance) >= 0.005;
                                 return (
-                                    <li key={b.account_id} className={differs ? 'text-amber-300' : 'text-slate-300'}>
+                                    <li key={b.account_id} className={differs ? 'text-warning' : 'text-ink'}>
                                         <strong>{b.account}</strong>: {t('importing.balanceCheck', {
                                             bank: b.file_balance === null ? '–' : money(b.file_balance), app: money(b.app_balance),
                                         })}
@@ -328,10 +328,10 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
                             })}
                         </ul>
                     )}
-                    <div className="overflow-x-auto max-h-96 overflow-y-auto border border-slate-700 rounded-lg">
+                    <div className="overflow-x-auto max-h-96 overflow-y-auto border border-line rounded-lg">
                         <table className="w-full text-sm">
-                            <thead className="bg-slate-800/80 sticky top-0">
-                                <tr className="text-left text-slate-400">
+                            <thead className="bg-surface-strong sticky top-0">
+                                <tr className="text-left text-muted">
                                     <th className="p-2">{t('importing.columns.line')}</th>
                                     <th className="p-2">{t('importing.columns.date')}</th>
                                     <th className="p-2">{t('importing.columns.account')}</th>
@@ -343,8 +343,8 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
                             </thead>
                             <tbody>
                                 {preview.rows.map(row => (
-                                    <tr key={row.line} className="border-t border-slate-700/50 align-top">
-                                        <td className="p-2 text-slate-400">{row.line}</td>
+                                    <tr key={row.line} className="border-t border-line align-top">
+                                        <td className="p-2 text-muted">{row.line}</td>
                                         <td className="p-2 whitespace-nowrap">{row.date}</td>
                                         <td className="p-2">{row.account}{row.owner && ` (${row.owner})`}</td>
                                         <td className="p-2">
@@ -354,23 +354,23 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
                                                     onChange={(e) => changeCategory(row, e.target.value)}
                                                     disabled={busy}
                                                     aria-label={t('importing.categoryOfLine', { line: row.line })}
-                                                    className="p-1 rounded bg-slate-800/50 border border-slate-500 text-white"
+                                                    className="p-1 rounded bg-field border border-line-strong text-ink"
                                                 >
                                                     {choicesFor(row)!.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                                                 </select>
                                             ) : row.category}
-                                            {row.shared && <span className="text-slate-400"> · {row.shared}</span>}
-                                            {row.source === 'ai' && <div className="text-xs text-sky-400">{t('importing.byAi')}</div>}
-                                            {changes[row.line] && row.source !== 'ai' && <div className="text-xs text-slate-400">{t('importing.was')}<s>{row.file_category}</s></div>}
-                                            {row.rule && <div className="text-xs text-emerald-400">{t('importing.byRule', { rule: row.rule })}</div>}
-                                            {row.source === 'fallback' && row.status !== 'error' && !row.match && <div className="text-xs text-slate-400">{t('importing.byFallback')}</div>}
+                                            {row.shared && <span className="text-muted"> · {row.shared}</span>}
+                                            {row.source === 'ai' && <div className="text-xs text-accent">{t('importing.byAi')}</div>}
+                                            {changes[row.line] && row.source !== 'ai' && <div className="text-xs text-muted">{t('importing.was')}<s>{row.file_category}</s></div>}
+                                            {row.rule && <div className="text-xs text-success">{t('importing.byRule', { rule: row.rule })}</div>}
+                                            {row.source === 'fallback' && row.status !== 'error' && !row.match && <div className="text-xs text-muted">{t('importing.byFallback')}</div>}
                                             {row.matches && row.matches.length > 0 && (
                                                 <select
                                                     value={row.match ?? 'new'}
                                                     onChange={(e) => chooseMatch(row.line, e.target.value)}
                                                     disabled={busy}
                                                     aria-label={t('importing.matchOfLine', { line: row.line })}
-                                                    className="mt-1 p-1 rounded bg-slate-800/50 border border-sky-600 text-white text-xs"
+                                                    className="mt-1 p-1 rounded bg-surface border border-accent text-ink text-xs"
                                                 >
                                                     {row.matches.map(m => (
                                                         <option key={m.id} value={m.id}>
@@ -398,7 +398,7 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
                                                             maxLength={120}
                                                             aria-label={t('importing.ruleTextOfLine', { line: row.line })}
                                                             title={t('importing.ruleTextHint')}
-                                                            className="p-1 w-36 rounded bg-slate-800/50 border border-slate-500 text-white"
+                                                            className="p-1 w-36 rounded bg-field border border-line-strong text-ink"
                                                         />
                                                     )}
                                                 </div>
@@ -406,7 +406,7 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
                                         </td>
                                         <td className="p-2 text-right whitespace-nowrap">
                                             {row.direction && (
-                                                <span className="mr-1 text-xs text-slate-400">{row.direction.trim().toLowerCase() === 'in' ? t('importing.in') : t('importing.out')}</span>
+                                                <span className="mr-1 text-xs text-muted">{row.direction.trim().toLowerCase() === 'in' ? t('importing.in') : t('importing.out')}</span>
                                             )}
                                             {row.amount}
                                         </td>
@@ -440,11 +440,11 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
                         >
                             {t('importing.importCount', { count })}
                         </button>
-                        <button className="text-slate-400 hover:text-white" onClick={reset} disabled={busy}>
+                        <button className="text-muted hover:text-ink" onClick={reset} disabled={busy}>
                             {t('common.cancel')}
                         </button>
                         {preview.errors > 0 && (
-                            <span className="text-sm text-red-300">{t('importing.fixErrors')}</span>
+                            <span className="text-sm text-danger">{t('importing.fixErrors')}</span>
                         )}
                     </div>
                 </div>

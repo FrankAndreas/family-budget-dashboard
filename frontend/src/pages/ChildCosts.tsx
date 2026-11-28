@@ -39,27 +39,27 @@ export default function ChildCosts() {
             <div className="glass-card p-4 sm:p-6 flex justify-between items-center gap-3">
                 <div className="min-w-0">
                     <h1 className="text-2xl font-bold">{t('childCosts.title')}</h1>
-                    <p className="text-slate-400 mt-1">{t('childCosts.hello', { name: user?.username })}</p>
+                    <p className="text-muted mt-1">{t('childCosts.hello', { name: user?.username })}</p>
                 </div>
                 <button onClick={() => void logout()} className="btn-secondary">{t('dashboard.logout')}</button>
             </div>
 
             <div className="glass-card p-4 sm:p-6 space-y-4">
-                <label className="flex flex-col gap-1.5 text-sm font-semibold text-slate-300 max-w-xs">
+                <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink max-w-xs">
                     {t('childCosts.month')}
                     <input type="month" value={month} max={thisMonth()} required
                         onChange={e => e.target.value && setMonth(e.target.value)}
-                        className="p-3 rounded-lg bg-slate-800/50 border border-slate-500 text-white" />
+                        className="p-3 rounded-lg bg-field border border-line-strong text-ink" />
                 </label>
-                {error && <p role="alert" className="text-red-300">{error}</p>}
+                {error && <p role="alert" className="text-danger">{error}</p>}
                 {costs && (
                     <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="p-4 bg-slate-800/30 rounded-lg">
-                            <p className="text-sm text-slate-400">{t('childCosts.monthTotal', { month: formatMonth(costs.month) })}</p>
+                        <div className="p-4 bg-surface rounded-lg">
+                            <p className="text-sm text-muted">{t('childCosts.monthTotal', { month: formatMonth(costs.month) })}</p>
                             <p className="text-3xl font-bold">{money(costs.month_total)}</p>
                         </div>
-                        <div className="p-4 bg-slate-800/30 rounded-lg">
-                            <p className="text-sm text-slate-400">{t('childCosts.yearTotal', { year: costs.month.slice(0, 4) })}</p>
+                        <div className="p-4 bg-surface rounded-lg">
+                            <p className="text-sm text-muted">{t('childCosts.yearTotal', { year: costs.month.slice(0, 4) })}</p>
                             <p className="text-3xl font-bold">{money(costs.year_total)}</p>
                         </div>
                     </div>
@@ -76,8 +76,8 @@ export default function ChildCosts() {
                                     <span>{row.category}</span>
                                     <span>{money(row.amount)}</span>
                                 </div>
-                                <div className="h-2 mt-1 rounded bg-slate-800/60" aria-hidden="true">
-                                    <div className="h-2 rounded bg-cyan-400"
+                                <div className="h-2 mt-1 rounded bg-surface-strong" aria-hidden="true">
+                                    <div className="h-2 rounded bg-accent"
                                         style={{ width: `${largest > 0 ? Math.max(0, (row.amount / largest) * 100) : 0}%` }} />
                                 </div>
                             </li>
@@ -90,14 +90,14 @@ export default function ChildCosts() {
                 <section className="glass-card p-4 sm:p-6" aria-labelledby="child-bookings">
                     <h2 id="child-bookings" className="text-lg font-semibold mb-3">{t('childCosts.bookings')}</h2>
                     {costs.bookings.length === 0
-                        ? <p className="text-slate-400">{t('childCosts.none')}</p>
+                        ? <p className="text-muted">{t('childCosts.none')}</p>
                         : (
-                            <ul className="divide-y divide-white/5">
+                            <ul className="divide-y divide-line">
                                 {costs.bookings.map((row, index) => (
                                     <li key={`${row.date}-${index}`} className="flex justify-between gap-3 py-2">
                                         <div className="min-w-0">
                                             <p className="break-words">{row.description || t('common.noDescription')}</p>
-                                            <p className="text-sm text-slate-400">{formatDate(row.date)} · {row.category}</p>
+                                            <p className="text-sm text-muted">{formatDate(row.date)} · {row.category}</p>
                                         </div>
                                         <span className="whitespace-nowrap">{money(row.amount)}</span>
                                     </li>

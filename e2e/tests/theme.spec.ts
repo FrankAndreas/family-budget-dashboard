@@ -11,7 +11,8 @@ test('the page loads theme-init.js', async ({ request }) => {
 
 test('the person theme is applied after login', async ({ page, request }) => {
     const parent = await newParent(request);
-    await page.goto('/');
+    // A static file of the app's origin: '/' without a login goes on to the hub's login at once
+    await page.goto('/theme-init.js');
     await page.evaluate(() => localStorage.removeItem('family-theme'));
     const errors = await login(page, parent);
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'aurora');

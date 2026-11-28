@@ -9,7 +9,7 @@ export default function NoAccess({ reason }: { reason: 'no_access' | 'hub_down' 
         <main className="flex min-h-screen items-center justify-center p-4">
             <div role="alert" className="glass-card max-w-md p-6 text-center space-y-4">
                 <h1 className="text-xl font-semibold">{t(`hubLogin.${reason}.title`)}</h1>
-                <p className="text-slate-300">{t(`hubLogin.${reason}.text`)}</p>
+                <p className="text-ink">{t(`hubLogin.${reason}.text`)}</p>
                 <div className="flex justify-center gap-3">
                     {reason === 'hub_down'
                         ? <button className="btn-primary" onClick={retry}>{t('hubLogin.retry')}</button>

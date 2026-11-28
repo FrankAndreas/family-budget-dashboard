@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import api from '../api';
 import { money } from '../finance';
+import { chartTheme, EXPENSE, INCOME, SAVINGS, SERIES } from '../chartColors';
 import { useFamily } from '../useFamily';
 import ScopeSelector from './ScopeSelector';
 import AskBox from './AskBox';
@@ -45,7 +46,10 @@ export default function Analytics() {
             .catch(error => console.error('Failed to load analytics data', error));
     }, [ownerId, timeRange]);
 
-    const COLORS = ['#22d3ee', '#e879f9', '#818cf8', '#34d399', '#f87171', '#fbbf24', '#fb923c'];
+    const COLORS = SERIES;
+    // Axes, grid and tooltip in the person's theme
+    const chart = chartTheme();
+    const tooltipStyle = { backgroundColor: chart.tooltip, border: `1px solid ${chart.grid}`, borderRadius: '8px' };
 
     // Spending per day of this month, up to today: days still to come aren't zero spending, they're left out
     const today = new Date();
@@ -77,12 +81,12 @@ export default function Analytics() {
         <div className="space-y-6">
             {/* Scope and time range, right above the cards they change */}
             <div className="flex flex-wrap items-center gap-3">
-                <span className="text-sm text-slate-400">{t('analytics.showing')}</span>
+                <span className="text-sm text-muted">{t('analytics.showing')}</span>
                 <ScopeSelector scopes={scopes} value={activeScope?.key ?? ''} onChange={setScopeKey} />
                 <select
                     value={timeRange}
                     onChange={(e) => setTimeRange(e.target.value as TimeRange)}
-                    className="p-2 rounded bg-slate-800/50 border border-slate-500 text-white"
+                    className="p-2 rounded bg-field border border-line-strong text-ink"
                     aria-label={t('analytics.timeRange')}
                 >
                     {TIME_RANGES.map(range => (
@@ -96,15 +100,15 @@ export default function Analytics() {
             {/* Summary Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="glass-card p-6">
-                    <h2 className="text-emerald-400 text-sm font-semibold mb-2">{t('analytics.income', { range: rangeLabel })}</h2>
+                    <h2 className="text-success text-sm font-semibold mb-2">{t('analytics.income', { range: rangeLabel })}</h2>
                     <p className="text-3xl font-bold">{money(totalIncome)}</p>
                 </div>
                 <div className="glass-card p-6">
-                    <h2 className="text-red-400 text-sm font-semibold mb-2">{t('analytics.expenses', { range: rangeLabel })}</h2>
+                    <h2 className="text-danger text-sm font-semibold mb-2">{t('analytics.expenses', { range: rangeLabel })}</h2>
                     <p className="text-3xl font-bold">{money(totalExpenses)}</p>
                 </div>
                 <div className="glass-card p-6">
-                    <h2 className={`${netSavings >= 0 ? 'text-sky-400' : 'text-red-400'} text-sm font-semibold mb-2`}>
+                    <h2 className={`${netSavings >= 0 ? 'text-accent' : 'text-danger'} text-sm font-semibold mb-2`}>
                         {t(netSavings >= 0 ? 'analytics.netSavings' : 'analytics.netDeficit', { range: rangeLabel })}
                     </h2>
                     <p className="text-3xl font-bold">{money(Math.abs(netSavings))}</p>
@@ -119,18 +123,18 @@ export default function Analytics() {
                 <div aria-hidden="true">
                 <ResponsiveContainer width="100%" height={300}>
                     <BarChart data={monthlyData} accessibilityLayer={false}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                        <XAxis dataKey="month" stroke="#94a3b8" />
-                        <YAxis stroke="#94a3b8" />
+                        <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+                        <XAxis dataKey="month" stroke={chart.axis} />
+                        <YAxis stroke={chart.axis} />
                         <Tooltip
                             formatter={(value) => money(Number(value))}
-                            contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '8px' }}
-                            labelStyle={{ color: '#f8fafc' }}
+                            contentStyle={tooltipStyle}
+                            labelStyle={{ color: chart.text }}
                         />
                         <Legend />
-                        <Bar dataKey="income" fill="#34d399" name={t('analytics.incomeSeries')} />
-                        <Bar dataKey="expenses" fill="#f87171" name={t('analytics.expensesSeries')} />
-                        <Bar dataKey="savings" fill="#22d3ee" name={t('analytics.savingsSeries')} />
+                        <Bar dataKey="income" fill={INCOME} name={t('analytics.incomeSeries')} />
+                        <Bar dataKey="expenses" fill={EXPENSE} name={t('analytics.expensesSeries')} />
+                        <Bar dataKey="savings" fill={SAVINGS} name={t('analytics.savingsSeries')} />
                     </BarChart>
                 </ResponsiveContainer>
                 </div>
@@ -162,21 +166,21 @@ export default function Analytics() {
             <div className="glass-card p-6" data-testid="daily-spending">
                 <div className="flex flex-wrap justify-between items-baseline gap-x-4 mb-4">
                     <h2 className="text-xl font-bold">{t('analytics.dailyTrend')}</h2>
-                    <p className="text-slate-400">{t('analytics.spentSoFar', { amount: money(spentSoFar) })}</p>
+                    <p className="text-muted">{t('analytics.spentSoFar', { amount: money(spentSoFar) })}</p>
                 </div>
                 <div aria-hidden="true">
                 <ResponsiveContainer width="100%" height={260}>
                     <BarChart data={dailyData} accessibilityLayer={false}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
-                        <XAxis dataKey="date" stroke="#94a3b8" />
-                        <YAxis stroke="#94a3b8" />
+                        <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} vertical={false} />
+                        <XAxis dataKey="date" stroke={chart.axis} />
+                        <YAxis stroke={chart.axis} />
                         <Tooltip
                             formatter={(value) => money(Number(value))}
                             cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
-                            contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '8px' }}
-                            labelStyle={{ color: '#f8fafc' }}
+                            contentStyle={tooltipStyle}
+                            labelStyle={{ color: chart.text }}
                         />
-                        <Bar dataKey="expenses" fill="#f87171" radius={[4, 4, 0, 0]} maxBarSize={28} name={t('analytics.expensesSeries')} />
+                        <Bar dataKey="expenses" fill={EXPENSE} radius={[4, 4, 0, 0]} maxBarSize={28} name={t('analytics.expensesSeries')} />
                     </BarChart>
                 </ResponsiveContainer>
                 </div>
@@ -203,10 +207,10 @@ export default function Analytics() {
             {users.find(u => u.id === activeScope?.userIds[0])?.role === 'PARENT' && childCosts.length > 0 && (
                 <div className="glass-card p-6">
                     <h2 className="text-xl font-bold mb-1">{t('analytics.costsPerChild', { range: rangeLabel })}</h2>
-                    <p className="text-sm text-slate-400 mb-4">{t('analytics.costsPerChildIntro')}</p>
+                    <p className="text-sm text-muted mb-4">{t('analytics.costsPerChildIntro')}</p>
                     <div className="space-y-2">
                         {childCosts.map(child => (
-                            <div key={child.name} className="flex items-center justify-between p-2 bg-slate-800/30 rounded">
+                            <div key={child.name} className="flex items-center justify-between p-2 bg-surface rounded">
                                 <span>{child.name}</span>
                                 <span className="font-bold">{money(child.value)}</span>
                             </div>
@@ -219,15 +223,15 @@ export default function Analytics() {
             {(summary?.by_tag.length ?? 0) > 0 && (
                 <div className="glass-card p-6">
                     <h2 className="text-xl font-bold mb-1">{t('analytics.byTag', { range: rangeLabel })}</h2>
-                    <p className="text-sm text-slate-400 mb-4">{t('analytics.tagsOverlap')}</p>
+                    <p className="text-sm text-muted mb-4">{t('analytics.tagsOverlap')}</p>
                     <div className="space-y-2">
                         {summary!.by_tag.map(tag => (
-                            <div key={tag.tag_id} data-tag-row className="flex items-center justify-between gap-3 p-2 bg-slate-800/30 rounded">
+                            <div key={tag.tag_id} data-tag-row className="flex items-center justify-between gap-3 p-2 bg-surface rounded">
                                 <span>{tag.icon ? `${tag.icon} ` : ''}{tag.name}</span>
                                 <span className="text-right">
                                     <span className="font-bold">{money(tag.amount)}</span>
                                     {tag.set_aside > 0 && (
-                                        <span className="block text-xs text-slate-400">{t('analytics.setAside', { amount: money(tag.set_aside) })}</span>
+                                        <span className="block text-xs text-muted">{t('analytics.setAside', { amount: money(tag.set_aside) })}</span>
                                     )}
                                 </span>
                             </div>
@@ -239,10 +243,10 @@ export default function Analytics() {
             {(summary?.by_person.length ?? 0) > 0 && (
                 <div className="glass-card p-6">
                     <h2 className="text-xl font-bold mb-1">{t('analytics.byPerson', { range: rangeLabel })}</h2>
-                    <p className="text-sm text-slate-400 mb-4">{t('analytics.byPersonIntro')}</p>
+                    <p className="text-sm text-muted mb-4">{t('analytics.byPersonIntro')}</p>
                     <div className="space-y-2">
                         {summary!.by_person.map(person => (
-                            <div key={person.person_id} className="flex items-center justify-between p-2 bg-slate-800/30 rounded">
+                            <div key={person.person_id} className="flex items-center justify-between p-2 bg-surface rounded">
                                 <span>{person.name}</span>
                                 <span className="font-bold">{money(person.amount)}</span>
                             </div>
@@ -266,7 +270,7 @@ export default function Analytics() {
                                         cx="50%"
                                         cy="50%"
                                         outerRadius={100}
-                                        fill="#8884d8"
+                                        fill={SERIES[0]}
                                         dataKey="value"
                                         // Not a Tab stop: hidden from screen readers, the list beside it says the same
                                         rootTabIndex={-1}
@@ -277,21 +281,21 @@ export default function Analytics() {
                                     </Pie>
                                     <Tooltip
                                 formatter={(value) => money(Number(value))}
-                                        contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #334155', borderRadius: '8px' }}
+                                        contentStyle={tooltipStyle}
                                     />
                                 </PieChart>
                             </ResponsiveContainer>
                         </div>
                         <div className="flex-1 min-w-0 w-full space-y-2">
                             {categoryData.map((cat, index) => (
-                                <div key={cat.name} className="flex items-center justify-between p-2 bg-slate-800/30 rounded">
+                                <div key={cat.name} className="flex items-center justify-between p-2 bg-surface rounded">
                                     <div className="flex items-center gap-2">
                                         <div
                                             className="w-4 h-4 rounded"
                                             style={{ backgroundColor: COLORS[index % COLORS.length] }}
                                         />
                                         <span>{cat.name}</span>
-                                        <span className="text-sm text-slate-400">· {categoryShare(cat.value)}</span>
+                                        <span className="text-sm text-muted">· {categoryShare(cat.value)}</span>
                                     </div>
                                     <span className="font-bold whitespace-nowrap">{money(cat.value)}</span>
                                 </div>
@@ -299,7 +303,7 @@ export default function Analytics() {
                         </div>
                     </div>
                 ) : (
-                    <p className="text-slate-400 text-center py-8">{t('analytics.noData')}</p>
+                    <p className="text-muted text-center py-8">{t('analytics.noData')}</p>
                 )}
             </div>
         </div>

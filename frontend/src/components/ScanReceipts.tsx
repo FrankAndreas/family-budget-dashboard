@@ -84,14 +84,14 @@ export default function ScanReceipts({ aiEnabled, onDone }: Props) {
         <div className="space-y-4">
             <div>
                 <h3 className="text-lg font-semibold">{t('scan.title')}</h3>
-                <p className="text-sm text-slate-400">{t('scan.intro')}</p>
+                <p className="text-sm text-muted">{t('scan.intro')}</p>
             </div>
             {aiEnabled && (
                 <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" className="mt-1" checked={withAi} onChange={e => setWithAi(e.target.checked)} />
                     <span>
                         {t('scan.withAi')}
-                        <span className="block text-slate-400">{withAi ? t('scan.withAiOn') : t('scan.withAiOff')}</span>
+                        <span className="block text-muted">{withAi ? t('scan.withAiOn') : t('scan.withAiOff')}</span>
                     </span>
                 </label>
             )}
@@ -102,17 +102,17 @@ export default function ScanReceipts({ aiEnabled, onDone }: Props) {
                     {shots.map((shot, index) => (
                         <li key={shot.key} className="w-20 text-center text-xs">
                             <img src={shot.url} alt={t('scan.photo', { n: index + 1 })}
-                                className={`h-24 w-20 object-cover rounded ${shot.state === 'failed' ? 'ring-2 ring-red-400' : ''}`} />
-                            {shot.state === 'uploading' && <p className="text-slate-400">{t('scan.uploading')}</p>}
-                            {shot.state === 'done' && <p className="text-emerald-400">✓ {t('scan.uploaded')}</p>}
+                                className={`h-24 w-20 object-cover rounded ${shot.state === 'failed' ? 'ring-2 ring-danger' : ''}`} />
+                            {shot.state === 'uploading' && <p className="text-muted">{t('scan.uploading')}</p>}
+                            {shot.state === 'done' && <p className="text-success">✓ {t('scan.uploaded')}</p>}
                             {shot.state === 'failed' && (
                                 <>
-                                    <p className="text-red-400">{t('scan.failed')}</p>
-                                    <button type="button" className="text-blue-400 underline"
+                                    <p className="text-danger">{t('scan.failed')}</p>
+                                    <button type="button" className="text-accent underline"
                                         onClick={() => send(shot.key, shot.blob, shot.withAi)}>{t('scan.retry')}</button>
                                 </>
                             )}
-                            <button type="button" className="mt-1 text-slate-400 underline disabled:opacity-50"
+                            <button type="button" className="mt-1 text-muted underline disabled:opacity-50"
                                 disabled={shot.state === 'uploading'} aria-label={t('scan.remove', { n: index + 1 })}
                                 onClick={() => remove(shot)}>✕ {t('scan.removeShort')}</button>
                         </li>
@@ -123,7 +123,7 @@ export default function ScanReceipts({ aiEnabled, onDone }: Props) {
                 <button type="button" className="btn-primary" onClick={() => input.current?.click()}>
                     {shots.length === 0 ? t('scan.first') : t('scan.next')}
                 </button>
-                <button type="button" className="px-4 py-2 rounded-lg bg-slate-700 text-white disabled:opacity-50"
+                <button type="button" className="px-4 py-2 rounded-lg bg-pressed text-ink disabled:opacity-50"
                     disabled={uploading} onClick={finish}>
                     {t('scan.done', { count: done })}
                 </button>

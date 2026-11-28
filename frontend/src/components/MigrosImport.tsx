@@ -13,7 +13,7 @@ interface Props {
     onCancel: () => void;
 }
 
-const field = 'p-1 rounded bg-slate-800/50 border border-slate-500 text-white text-sm max-w-full';
+const field = 'p-1 rounded bg-field border border-line-strong text-ink text-sm max-w-full';
 
 // The receipts of a Migros export: each onto its payment or booked new, its articles by rule, AI or fallback; what
 // is booked becomes the articles' rules (spec 2026-10-28)
@@ -59,7 +59,7 @@ export default function MigrosImport({ file, onImported, onCancel }: Props) {
     };
 
     if (!preview) {
-        return <p className="mt-4 text-sm">{busy ? t('importing.checking') : <span className="text-red-300">{error}</span>}</p>;
+        return <p className="mt-4 text-sm">{busy ? t('importing.checking') : <span className="text-danger">{error}</span>}</p>;
     }
 
     // A payment chosen here is no longer another receipt's choice
@@ -91,28 +91,28 @@ export default function MigrosImport({ file, onImported, onCancel }: Props) {
 
     return (
         <div className="mt-4 space-y-3">
-            <p className="text-sm text-slate-300">
+            <p className="text-sm text-ink">
                 <strong>{file.name}</strong>: {t('migros.summary', { count: preview.receipts.length })}
                 {' · '}{t('migros.newSuggestions', { count: preview.new_suggestions })}
                 {aiNote && aiNote.status !== 'ok' && (
-                    <span className="block text-amber-300">{aiNote.message ?? t(`migros.ai.${aiNote.status}`)}</span>
+                    <span className="block text-warning">{aiNote.message ?? t(`migros.ai.${aiNote.status}`)}</span>
                 )}
             </p>
-            {error && <p role="alert" className="text-red-300 text-sm">{error}</p>}
+            {error && <p role="alert" className="text-danger text-sm">{error}</p>}
             <ul className="space-y-2">
                 {preview.receipts.map(receipt => {
                     const open = receipt.status === 'new' || receipt.status === 'maybe_booked';
                     return (
-                        <li key={receipt.key} className="p-2 rounded bg-slate-800/30 border border-slate-700 text-sm">
+                        <li key={receipt.key} className="p-2 rounded bg-surface border border-line text-sm">
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                                 <input type="checkbox" checked={receipt.include} disabled={!open || busy}
                                     aria-label={t('migros.include', { receipt: label(receipt) })}
                                     onChange={e => changeReceipt(receipt, { include: e.target.checked })} />
                                 <span>{formatDate(receipt.date)} {receipt.time.slice(0, 5)}</span>
                                 <strong className="font-semibold">{money(receipt.total)}</strong>
-                                {receipt.status === 'imported' && <span className="text-slate-400">{t('migros.status.imported')}</span>}
-                                {receipt.status === 'maybe_booked' && <span className="text-amber-300">{t('migros.status.maybe_booked')}</span>}
-                                {receipt.status === 'error' && <span className="text-red-300">{receipt.error}</span>}
+                                {receipt.status === 'imported' && <span className="text-muted">{t('migros.status.imported')}</span>}
+                                {receipt.status === 'maybe_booked' && <span className="text-warning">{t('migros.status.maybe_booked')}</span>}
+                                {receipt.status === 'error' && <span className="text-danger">{receipt.error}</span>}
                                 {open && (receipt.payments.length > 0 ? (
                                     <select className={field} value={receipt.payment} disabled={busy}
                                         aria-label={t('migros.payment', { receipt: label(receipt) })}
@@ -134,7 +134,7 @@ export default function MigrosImport({ file, onImported, onCancel }: Props) {
                                 )}
                             </div>
                             <details className="mt-1">
-                                <summary className="cursor-pointer text-slate-300">
+                                <summary className="cursor-pointer text-ink">
                                     {receipt.store} · {t('migros.lines', { count: receipt.lines.length })}
                                 </summary>
                                 <ul className="mt-2 space-y-2">
@@ -142,21 +142,21 @@ export default function MigrosImport({ file, onImported, onCancel }: Props) {
                                     {receipt.lines.map((line, index) => (
                                         <li key={`${line.key}-${index}`} className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                             <span className="min-w-0 break-words">{line.name}</span>
-                                            <span className="text-slate-400">{money(line.amount)}</span>
+                                            <span className="text-muted">{money(line.amount)}</span>
                                             {line.source === 'discount' ? (
-                                                <span className="text-slate-400">{t('migros.source.discount')}</span>
+                                                <span className="text-muted">{t('migros.source.discount')}</span>
                                             ) : (<>
                                                 <select className={field} value={line.category_id} disabled={busy}
                                                     aria-label={t('migros.category', { name: line.name })}
                                                     onChange={e => changeArticle(line.key, { category_id: e.target.value })}>
                                                     {choicesFor(line.category_id).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                                                 </select>
-                                                <span className="text-xs text-slate-400">{t(`migros.source.${line.source}`)}</span>
+                                                <span className="text-xs text-muted">{t(`migros.source.${line.source}`)}</span>
                                                 {tags.map(tag => {
                                                     const on = line.tag_ids.includes(tag.id);
                                                     return (
                                                         <label key={tag.id} className={`px-2 py-0.5 rounded-full text-xs cursor-pointer border ${on
-                                                            ? 'bg-amber-500/20 border-amber-400 text-amber-200' : 'border-slate-600 text-slate-400'}`}>
+                                                            ? 'bg-warning/20 border-warning text-warning' : 'border-line text-muted'}`}>
                                                             <input type="checkbox" className="sr-only" checked={on} disabled={busy}
                                                                 aria-label={t('migros.tag', { name: line.name, tag: tag.name })}
                                                                 onChange={() => changeArticle(line.key, {
@@ -179,7 +179,7 @@ export default function MigrosImport({ file, onImported, onCancel }: Props) {
                 <button className="btn-primary" disabled={busy || count === 0} onClick={runImport}>
                     {t('migros.import', { count })}
                 </button>
-                <button className="px-4 text-slate-400 hover:text-white" onClick={onCancel}>{t('common.cancel')}</button>
+                <button className="px-4 text-muted hover:text-ink" onClick={onCancel}>{t('common.cancel')}</button>
             </div>
         </div>
     );

@@ -152,8 +152,8 @@ export default function Wishes() {
         change(api.delete(`/api/v1/wishes/${wish.id}`), t('wishes.deleteFailed'));
     };
 
-    const input = 'w-full p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
-    const small = 'text-sm text-slate-400 hover:text-white transition-colors';
+    const input = 'w-full p-2 rounded bg-field border border-line-strong text-ink';
+    const small = 'text-sm text-muted hover:text-ink transition-colors';
 
     // Own list first (even when empty), then the other people, then the common lists
     const open = wishes.filter(w => !w.bought_on);
@@ -168,14 +168,14 @@ export default function Wishes() {
                 <div className="flex flex-wrap justify-between items-center gap-3">
                     <div>
                         <h2 className="text-xl font-bold">{t('wishes.title')}</h2>
-                        <p className="text-sm text-slate-400">{t('wishes.intro')}</p>
+                        <p className="text-sm text-muted">{t('wishes.intro')}</p>
                     </div>
                     <div className="flex gap-2">
                         {isParent && (['lists', 'plan'] as const).map(v => (
                             <button
                                 key={v}
                                 onClick={() => setView(v)}
-                                className={`px-3 py-2 rounded-lg text-sm font-semibold ${view === v ? 'bg-blue-500/30 text-blue-300' : 'text-slate-400 hover:text-white'}`}
+                                className={`px-3 py-2 rounded-lg text-sm font-semibold ${view === v ? 'bg-accent/30 text-accent' : 'text-muted hover:text-ink'}`}
                             >
                                 {v === 'lists' ? t('wishes.myLists') : t('wishes.familyPlan')}
                             </button>
@@ -185,10 +185,10 @@ export default function Wishes() {
                         )}
                     </div>
                 </div>
-                {error && <p role="alert" className="text-red-400 text-sm mt-3">{error}</p>}
+                {error && <p role="alert" className="text-danger text-sm mt-3">{error}</p>}
 
                 {form && (
-                    <form ref={formRef} onSubmit={save} className="scroll-mt-4 mt-4 p-4 bg-slate-800/30 rounded-lg grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <form ref={formRef} onSubmit={save} className="scroll-mt-4 mt-4 p-4 bg-surface rounded-lg grid grid-cols-1 md:grid-cols-2 gap-2">
                         <input aria-label={t('wishes.name')} placeholder={t('wishes.namePlaceholder')} value={form.name} required maxLength={120}
                             onChange={e => setForm({ ...form, name: e.target.value })} className={input} />
                         <input aria-label={t('wishes.estimate')} placeholder={t('wishes.estimatePlaceholder')} type="number" min="0" step="0.01" value={form.estimate}
@@ -208,7 +208,7 @@ export default function Wishes() {
                         </>)}
                         <div className="flex gap-2 md:col-span-2">
                             <button type="submit" className="btn-primary text-sm">{t('wishes.save')}</button>
-                            <button type="button" onClick={() => setForm(null)} className="px-3 text-sm text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                            <button type="button" onClick={() => setForm(null)} className="px-3 text-sm text-muted hover:text-ink">{t('common.cancel')}</button>
                         </div>
                     </form>
                 )}
@@ -223,10 +223,10 @@ export default function Wishes() {
                 return (
                     <div key={key} className="glass-card p-6">
                         <h3 className="text-lg font-semibold mb-3">{cardTitle(key, sample)}</h3>
-                        {rows.length === 0 && <p className="text-sm text-slate-400">{t('wishes.noOpen')}</p>}
+                        {rows.length === 0 && <p className="text-sm text-muted">{t('wishes.noOpen')}</p>}
                         <ul className="space-y-2">
                             {rows.map((wish, i) => (
-                                <li key={wish.id} className="p-3 rounded bg-slate-800/30">
+                                <li key={wish.id} className="p-3 rounded bg-surface">
                                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                                         {wish.can_edit && (
                                             <span className="flex flex-col leading-none">
@@ -237,15 +237,15 @@ export default function Wishes() {
                                             </span>
                                         )}
                                         <span data-wish-name className="font-medium flex-1 min-w-32">{wish.name}</span>
-                                        {wish.in_family_plan && <span className="text-xs text-amber-300" title={t('wishes.inPlan')}>📌</span>}
-                                        <span className="text-slate-400 text-sm">{t('wishes.estimateText', { price: priceText(wish.estimate) })}</span>
+                                        {wish.in_family_plan && <span className="text-xs text-warning" title={t('wishes.inPlan')}>📌</span>}
+                                        <span className="text-muted text-sm">{t('wishes.estimateText', { price: priceText(wish.estimate) })}</span>
                                         {wish.best_price !== null && (
                                             <span className="text-sm">
                                                 {t('wishes.best', { price: money(wish.best_price) })}
                                                 {wish.best_shop && (wish.best_url
-                                                    ? <>{t('wishes.at')}<a href={wish.best_url} target="_blank" rel="noreferrer" className="text-sky-400 hover:underline">{wish.best_shop}</a></>
+                                                    ? <>{t('wishes.at')}<a href={wish.best_url} target="_blank" rel="noreferrer" className="text-accent hover:underline">{wish.best_shop}</a></>
                                                     : t('wishes.atShop', { shop: wish.best_shop }))}
-                                                {wish.best_checked && <span className="text-slate-400">{t('wishes.checked', { date: formatDate(wish.best_checked) })}</span>}
+                                                {wish.best_checked && <span className="text-muted">{t('wishes.checked', { date: formatDate(wish.best_checked) })}</span>}
                                             </span>
                                         )}
                                         <span className="flex flex-wrap gap-3">
@@ -266,16 +266,16 @@ export default function Wishes() {
                                                     {t('common.edit')}
                                                 </button>
                                                 <button aria-label={t('wishes.deleteWish', { name: wish.name })} onClick={() => remove(wish)}
-                                                    className="text-sm text-slate-400 hover:text-red-400 transition-colors">{t('common.delete')}</button>
+                                                    className="text-sm text-muted hover:text-danger transition-colors">{t('common.delete')}</button>
                                             </>)}
                                         </span>
                                     </div>
-                                    {wish.notes && <p className="text-xs text-slate-400 mt-1">{wish.notes}</p>}
+                                    {wish.notes && <p className="text-xs text-muted mt-1">{wish.notes}</p>}
                                     {searching === wish.id && (
                                         <p className="text-sm mt-2 flex flex-wrap gap-3">
                                             {SEARCHES.map(s => (
                                                 <a key={s.shop} data-search href={s.url(wish.name)} target="_blank" rel="noreferrer"
-                                                    className="text-sky-400 hover:underline">🔎 {s.shop}</a>
+                                                    className="text-accent hover:underline">🔎 {s.shop}</a>
                                             ))}
                                         </p>
                                     )}
@@ -291,7 +291,7 @@ export default function Wishes() {
                                 {showBought[key] && (
                                     <ul className="mt-2 space-y-1">
                                         {bought.map(wish => (
-                                            <li key={wish.id} className="flex flex-wrap gap-x-4 text-sm text-slate-400">
+                                            <li key={wish.id} className="flex flex-wrap gap-x-4 text-sm text-muted">
                                                 <span className="flex-1">{wish.name}</span>
                                                 <span>{priceText(wish.price)}</span>
                                                 <span>{t('wishes.boughtOn', { date: wish.bought_on ? formatDate(wish.bought_on) : '' })}</span>
@@ -312,14 +312,14 @@ export default function Wishes() {
             {view === 'plan' && (
                 <div className="glass-card p-6">
                     <h3 className="text-lg font-semibold mb-1">{t('wishes.familyPlan')}</h3>
-                    <p className="text-sm text-slate-400 mb-3">{t('wishes.planIntro')}</p>
+                    <p className="text-sm text-muted mb-3">{t('wishes.planIntro')}</p>
                     {plan.length === 0 ? (
-                        <p className="text-sm text-slate-400">{t('wishes.planEmpty')}</p>
+                        <p className="text-sm text-muted">{t('wishes.planEmpty')}</p>
                     ) : (
                         <ol className="space-y-2">
                             {plan.map((wish, i) => (
-                                <li key={wish.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-3 rounded bg-slate-800/30">
-                                    <span className="w-6 text-slate-400">{i + 1}.</span>
+                                <li key={wish.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 p-3 rounded bg-surface">
+                                    <span className="w-6 text-muted">{i + 1}.</span>
                                     <span className="flex flex-col leading-none">
                                         <button aria-label={t('wishes.moveUpPlan', { name: wish.name })} disabled={i === 0}
                                             onClick={() => move(wish, 'up', 'family')} className={`${small} disabled:opacity-30`}>▲</button>
@@ -327,7 +327,7 @@ export default function Wishes() {
                                             onClick={() => move(wish, 'down', 'family')} className={`${small} disabled:opacity-30`}>▼</button>
                                     </span>
                                     <span data-plan-name className="font-medium flex-1 min-w-32">{wish.name}</span>
-                                    <span className="text-sm text-slate-400">{ownerLabel(wish)}</span>
+                                    <span className="text-sm text-muted">{ownerLabel(wish)}</span>
                                     <span className="w-24 text-right">{priceText(wish.price)}</span>
                                     <span data-plan-total className="w-28 text-right font-semibold" title={t('wishes.totalUpToHere')}>
                                         {money(wish.running_total)}

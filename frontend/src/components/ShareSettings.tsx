@@ -37,18 +37,18 @@ export default function ShareSettings() {
 
     return (
         <Section id="sharing" title={t('sharing.title')}>
-            <p className="text-slate-400 mb-4 text-sm">
+            <p className="text-muted mb-4 text-sm">
                 {isChild ? t('sharing.introChild') : t('sharing.introParent')}
             </p>
-            {error && <p role="alert" className="mb-3 text-red-300">{error}</p>}
+            {error && <p role="alert" className="mb-3 text-danger">{error}</p>}
             <div className="space-y-3">
                 {parents.map(parent => (
-                    <label key={parent.id} className="flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-800/30 rounded-lg">
+                    <label key={parent.id} className="flex flex-wrap items-center justify-between gap-3 p-4 bg-surface rounded-lg">
                         <span>{t('sharing.shareWithBefore')}<strong>{parent.username}</strong></span>
                         <select
                             value={levelFor(parent.id)}
                             onChange={(e) => setLevel(parent.id, e.target.value as Level)}
-                            className="p-2 rounded bg-slate-800/50 border border-slate-500 text-white"
+                            className="p-2 rounded bg-field border border-line-strong text-ink"
                         >
                             {LEVELS.map(level => (
                                 <option key={level} value={level}>{t(`sharing.levels.${level}`)}</option>

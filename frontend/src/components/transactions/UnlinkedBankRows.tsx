@@ -21,7 +21,7 @@ export default function UnlinkedBankRows({ rows, categories, canEdit, onBook }: 
     const expenses = categories.filter(c => c.type === 'EXPENSE');
     const transfers = categories.filter(c => c.system_key === 'TRANSFER');
     return (
-        <div className="mb-4 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-sm space-y-2">
+        <div className="mb-4 p-3 rounded-lg bg-warning/10 border border-warning/30 text-sm space-y-2">
             <h3 className="font-semibold">{t('reconcile.rowsWithoutBooking')}</h3>
             {rows.map(row => (
                 <div key={row.id} className="flex flex-wrap items-center gap-2">
@@ -30,7 +30,7 @@ export default function UnlinkedBankRows({ rows, categories, canEdit, onBook }: 
                     {canEdit && (<>
                         <select value={bookAs[row.id] ?? ''} onChange={e => setBookAs({ ...bookAs, [row.id]: e.target.value })}
                             aria-label={t('reconcile.bookAs', { text: row.text })}
-                            className="p-1 rounded bg-slate-800/50 border border-slate-500 text-white">
+                            className="p-1 rounded bg-field border border-line-strong text-ink">
                             <option value="">{t('reconcile.chooseCategory')}</option>
                             {[...(row.amount < 0 ? expenses : income), ...transfers]
                                 // Not the ones the app books itself
@@ -38,7 +38,7 @@ export default function UnlinkedBankRows({ rows, categories, canEdit, onBook }: 
                                 .map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                         </select>
                         <button disabled={!bookAs[row.id]} onClick={() => onBook(row, bookAs[row.id])}
-                            className="text-sky-400 hover:underline disabled:opacity-40">{t('reconcile.book')}</button>
+                            className="text-accent hover:underline disabled:opacity-40">{t('reconcile.book')}</button>
                     </>)}
                 </div>
             ))}

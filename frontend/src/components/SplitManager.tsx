@@ -62,7 +62,7 @@ export default function SplitManager({ splits, parents, onChange }: Props) {
         }
     };
 
-    const input = 'p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+    const input = 'p-2 rounded bg-field border border-line-strong text-ink';
 
     return (
         <div className="glass-card p-6">
@@ -72,26 +72,26 @@ export default function SplitManager({ splits, parents, onChange }: Props) {
                     <button onClick={() => open()} className="btn-primary text-sm">{t('splits.add')}</button>
                 )}
             </div>
-            {error && <p role="alert" className="mb-3 text-red-300">{error}</p>}
+            {error && <p role="alert" className="mb-3 text-danger">{error}</p>}
             <div className="space-y-2">
                 {splits.map(split => (
-                    <div key={split.id} className="p-3 bg-slate-800/30 rounded-lg flex flex-wrap justify-between gap-2">
+                    <div key={split.id} className="p-3 bg-surface rounded-lg flex flex-wrap justify-between gap-2">
                         <div>
                             <p className="font-semibold">{split.name}</p>
-                            <p className="text-sm text-slate-400">{describeSplit(split, nameOf)}</p>
+                            <p className="text-sm text-muted">{describeSplit(split, nameOf)}</p>
                         </div>
                         <div className="flex gap-3 text-sm">
-                            <button onClick={() => open(split)} className="text-slate-400 hover:text-white">{t('common.edit')}</button>
-                            <button onClick={() => remove(split)} className="text-slate-400 hover:text-red-400">{t('common.delete')}</button>
+                            <button onClick={() => open(split)} className="text-muted hover:text-ink">{t('common.edit')}</button>
+                            <button onClick={() => remove(split)} className="text-muted hover:text-danger">{t('common.delete')}</button>
                         </div>
                     </div>
                 ))}
                 {splits.length === 0 && !editing && (
-                    <p className="text-slate-400 text-sm">{t('splits.none')}</p>
+                    <p className="text-muted text-sm">{t('splits.none')}</p>
                 )}
             </div>
             {editing && (
-                <form onSubmit={save} className="mt-4 p-4 bg-slate-800/30 rounded-lg space-y-3">
+                <form onSubmit={save} className="mt-4 p-4 bg-surface rounded-lg space-y-3">
                     <input
                         type="text"
                         placeholder={t('splits.namePlaceholder')}
@@ -119,10 +119,10 @@ export default function SplitManager({ splits, parents, onChange }: Props) {
                             </span>
                         </label>
                     ))}
-                    <p className={`text-sm ${total === 100 ? 'text-slate-400' : 'text-red-300'}`}>{t('splits.total', { total })}</p>
+                    <p className={`text-sm ${total === 100 ? 'text-muted' : 'text-danger'}`}>{t('splits.total', { total })}</p>
                     <div className="flex gap-2">
                         <button type="submit" className="btn-primary flex-1" disabled={total !== 100}>{t('common.save')}</button>
-                        <button type="button" onClick={() => setEditing(null)} className="px-4 text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                        <button type="button" onClick={() => setEditing(null)} className="px-4 text-muted hover:text-ink">{t('common.cancel')}</button>
                     </div>
                 </form>
             )}

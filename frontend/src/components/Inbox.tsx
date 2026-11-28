@@ -23,7 +23,7 @@ interface Props {
     onScanDone: () => void;
 }
 
-const field = 'p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+const field = 'p-2 rounded bg-field border border-line-strong text-ink';
 
 // Parents only: receipt mails forwarded by the family (issue #57), unopened until one is released, and receipts
 // photographed on the phone (receipt scan)
@@ -73,7 +73,7 @@ export default function Inbox({ accounts, categories, people, aiEnabled, version
             <div className={`flex flex-wrap justify-between items-center gap-2 ${idle ? '' : 'mb-1'}`}>
                 <h2 className={idle ? 'font-semibold' : 'text-xl font-bold'}>
                     {waiting ? t('inbox.title', { count: waiting }) : t('inbox.titleEmpty')}
-                    {idle && <span className="ml-2 text-sm font-normal text-slate-400">{t('inbox.nothingWaiting')}</span>}
+                    {idle && <span className="ml-2 text-sm font-normal text-muted">{t('inbox.nothingWaiting')}</span>}
                 </h2>
                 {!scanning && (
                     <button type="button" className={`${waiting ? 'btn-primary' : 'btn-secondary'} text-sm`} onClick={onScan}>
@@ -81,9 +81,9 @@ export default function Inbox({ accounts, categories, people, aiEnabled, version
                     </button>
                 )}
             </div>
-            {mails.length > 0 && <p className="text-sm text-slate-400 mb-4">{t('inbox.intro')}</p>}
-            {failed && <p className="text-red-400 text-sm mb-3">{t('inbox.loadFailed')}</p>}
-            {error && <p role="alert" className="text-red-400 text-sm mb-3">{error}</p>}
+            {mails.length > 0 && <p className="text-sm text-muted mb-4">{t('inbox.intro')}</p>}
+            {failed && <p className="text-danger text-sm mb-3">{t('inbox.loadFailed')}</p>}
+            {error && <p role="alert" className="text-danger text-sm mb-3">{error}</p>}
 
             {scanning ? (
                 <ScanReceipts aiEnabled={aiEnabled} onDone={() => { onScanDone(); photos.reload(); }} />
@@ -112,16 +112,16 @@ export default function Inbox({ accounts, categories, people, aiEnabled, version
                     />
                     {!checking && <ul className="space-y-3">
                         {mails.map(mail => (
-                            <li key={mail.id} className="p-3 rounded-lg bg-slate-800/30">
+                            <li key={mail.id} className="p-3 rounded-lg bg-surface">
                                 <div className="flex flex-wrap justify-between gap-2">
                                     <div>
                                         <p className="font-semibold">{mail.subject}</p>
-                                        <p className="text-sm text-slate-400">
+                                        <p className="text-sm text-muted">
                                             {mail.person_name ? t('inbox.forwardedBy', { name: mail.person_name }) : t('inbox.forwarderGone')}
                                             {' · '}{date(mail.sent_at ?? mail.received_at)}
                                             {' · '}{t('inbox.from', { address: mail.from_addr })}
                                         </p>
-                                        <p className="text-sm text-slate-400">
+                                        <p className="text-sm text-muted">
                                             📎 {mail.attachment_names.length ? mail.attachment_names.join(', ') : t('inbox.noAttachments')}
                                         </p>
                                     </div>
@@ -133,7 +133,7 @@ export default function Inbox({ accounts, categories, people, aiEnabled, version
                                         </select>
                                         <button type="button" className="btn-primary text-sm" disabled={!accountFor(mail) || busy !== null}
                                             onClick={() => doRelease(mail)}>{t('inbox.release')}</button>
-                                        <button type="button" className="text-slate-400 hover:text-red-400 text-sm"
+                                        <button type="button" className="text-muted hover:text-danger text-sm"
                                             onClick={() => remove(mail)}>{t('inbox.delete')}</button>
                                     </div>
                                 </div>

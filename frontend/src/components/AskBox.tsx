@@ -71,19 +71,19 @@ export default function AskBox({ ownerId }: { ownerId?: string }) {
                     maxLength={MAX_QUESTION}
                     aria-label={t('ask.label')}
                     placeholder={t('ask.placeholder')}
-                    className="flex-1 min-w-0 p-2 rounded bg-slate-800/50 border border-slate-500 text-white placeholder-slate-400"
+                    className="flex-1 min-w-0 p-2 rounded bg-field border border-line-strong text-ink placeholder-muted"
                 />
                 <button
                     type="submit"
                     disabled={asking || !question.trim()}
-                    className="px-4 py-2 rounded bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-white font-semibold"
+                    className="px-4 py-2 rounded bg-accent hover:opacity-90 disabled:opacity-50 text-page font-semibold"
                 >
                     {asking ? t('ask.thinking') : t('ask.ask')}
                 </button>
             </div>
-            <div role="status" className="text-slate-200">
-                {text && <p className={error ? 'text-red-400' : undefined}>{text}</p>}
-                {before && <p className="text-sm text-slate-400">{before}</p>}
+            <div role="status" className="text-ink">
+                {text && <p className={error ? 'text-danger' : undefined}>{text}</p>}
+                {before && <p className="text-sm text-muted">{before}</p>}
             </div>
         </form>
     );

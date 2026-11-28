@@ -19,7 +19,7 @@ interface Props {
     onError: (message: string) => void;
 }
 
-const field = 'w-full p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+const field = 'w-full p-2 rounded bg-field border border-line-strong text-ink';
 
 // The account cards, with adding, renaming and deleting accounts
 export default function AccountCards({
@@ -100,7 +100,7 @@ export default function AccountCards({
                 </div>
 
                 {showAddAccount && (
-                    <form onSubmit={handleAddAccount} className="mb-4 p-4 bg-slate-800/30 rounded-lg">
+                    <form onSubmit={handleAddAccount} className="mb-4 p-4 bg-surface rounded-lg">
                         <input
                             type="text"
                             placeholder={t('accounts.namePlaceholder')}
@@ -133,8 +133,8 @@ export default function AccountCards({
                             key={account.id}
                             onClick={() => onSelect(account.id)}
                             className={`p-4 rounded-lg cursor-pointer transition-all ${selectedAccount === account.id
-                                ? 'bg-blue-500/20 border-2 border-blue-400'
-                                : 'bg-slate-800/30 border border-slate-700 hover:border-slate-600'
+                                ? 'bg-accent/20 border-2 border-accent'
+                                : 'bg-surface border border-line hover:border-line-strong'
                                 }`}
                         >
                             {editingAccount?.id === account.id ? (
@@ -167,7 +167,7 @@ export default function AccountCards({
                                     )}
                                     <div className="flex gap-2">
                                         <button type="submit" className="btn-primary text-sm flex-1">{t('common.save')}</button>
-                                        <button type="button" onClick={() => setEditingAccount(null)} className="px-3 text-sm text-slate-400 hover:text-white">
+                                        <button type="button" onClick={() => setEditingAccount(null)} className="px-3 text-sm text-muted hover:text-ink">
                                             {t('common.cancel')}
                                         </button>
                                     </div>
@@ -175,17 +175,17 @@ export default function AccountCards({
                             ) : (<>
                                 <h3 className="font-semibold text-lg">{account.name}</h3>
                                 {account.user_id !== user?.id && ownerOf(account) && (
-                                    <p className="text-xs text-slate-400">
+                                    <p className="text-xs text-muted">
                                         {ownerOf(account)!.username}{ownerOf(account)!.role === 'CHILD' ? t('accounts.ownAllowance') : ''}
                                     </p>
                                 )}
-                                <p className="text-sm text-slate-400">{t(`accounts.types.${account.type as typeof ACCOUNT_TYPES[number]}`)}</p>
-                                {isParent && account.iban && <p className="text-xs text-slate-400 font-mono">{groupedIban(account.iban)}</p>}
+                                <p className="text-sm text-muted">{t(`accounts.types.${account.type as typeof ACCOUNT_TYPES[number]}`)}</p>
+                                {isParent && account.iban && <p className="text-xs text-muted font-mono">{groupedIban(account.iban)}</p>}
                                 {(account.not_confirmed ?? 0) !== 0 && (
-                                    <p className="text-xs text-slate-400">{t('reconcile.ofWhichNotConfirmed', { amount: money(account.not_confirmed ?? 0) })}</p>
+                                    <p className="text-xs text-muted">{t('reconcile.ofWhichNotConfirmed', { amount: money(account.not_confirmed ?? 0) })}</p>
                                 )}
                                 {(account.open_points ?? 0) > 0 && (
-                                    <p className="text-xs text-amber-300">{t('reconcile.openPoints', { count: account.open_points })}</p>
+                                    <p className="text-xs text-warning">{t('reconcile.openPoints', { count: account.open_points })}</p>
                                 )}
                                 <div className="flex justify-between items-end mt-2">
                                     <p className="text-2xl font-bold">{money(account.balance)}</p>
