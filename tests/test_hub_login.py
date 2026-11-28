@@ -102,6 +102,14 @@ def test_role_and_language_follow_hub(client, family_hub):
     assert (found["role"], found["language"]) == ("PARENT", "de")
 
 
+def test_theme_follows_hub(client, family_hub):
+    register(client, "Lena", "CHILD")
+    assert me(client, bearer(fake_hub.token("Lena"))).json()["theme"] == "aurora"
+    # Passed on as the hub sends it: the page decides what it can show
+    family_hub.set_theme("Lena", "daely")
+    assert me(client, bearer(fake_hub.token("Lena"))).json()["theme"] == "daely"
+
+
 def test_concurrent_first_requests(client, family_hub):
     family_hub.add("Lena", "CHILD")
     family_hub.add("Max", "CHILD")
