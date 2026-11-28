@@ -49,7 +49,7 @@ export default function ConfirmHost() {
             <button type="button" aria-label={t('common.cancel')} tabIndex={-1} onClick={() => answer(false)}
                 className="absolute inset-0 bg-page/60 cursor-default" />
             <div ref={dialog} role="alertdialog" aria-modal="true" aria-labelledby="confirm-message"
-                className="relative w-full max-w-md rounded-2xl border border-line bg-surface-strong p-5 shadow-2xl">
+                className="relative w-full max-w-md rounded-2xl border border-line bg-surface-strong backdrop-blur-glass p-5 shadow-2xl">
                 <p id="confirm-message" className="text-ink mb-5 whitespace-pre-line">{request.message}</p>
                 <div className="flex justify-end gap-2">
                     <button type="button" onClick={() => answer(false)} className="btn-secondary" data-testid="confirm-no">

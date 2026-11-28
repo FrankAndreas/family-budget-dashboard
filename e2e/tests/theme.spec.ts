@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { login, newParent } from './helpers';
+import { answerConfirmsYourself, appConfirm, call, login, newParent } from './helpers';
 
 // Themes (family-hub design 2026-11-28): the family look from family-hub-theme, with the person's theme from the hub
 test('the page loads theme-init.js', async ({ request }) => {
@@ -21,4 +21,15 @@ test('the person theme is applied after login', async ({ page, request }) => {
     const blur = await page.locator('.glass-card').first().evaluate(e => getComputedStyle(e).backdropFilter);
     expect(blur).toContain('blur');
     expect(errors).toEqual([]);
+});
+
+// Dialogs on the theme's translucent surface blur what is behind them, so no page text shows through
+test('the confirm dialog covers the page', async ({ page, request }) => {
+    const parent = await newParent(request);
+    await call(request, parent, 'POST', '/accounts', { name: 'Bank', type: 'BANK' });
+    await login(page, parent);
+    await answerConfirmsYourself(page);
+    await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+    const blur = await appConfirm(page).evaluate(e => getComputedStyle(e).backdropFilter);
+    expect(blur).toContain('blur');
 });

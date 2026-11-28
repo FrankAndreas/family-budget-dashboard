@@ -8,16 +8,18 @@ const PALETTE = 'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|gree
 const UTILITY = 'bg|text|border|ring|from|via|to|fill|stroke|outline|divide|placeholder|shadow|decoration|accent|caret';
 const CLASS = new RegExp(`(?<![\\w-])(?:${UTILITY})(?:-[trblxy])?-(?:(?:${PALETTE})-\\d{2,3}|white|black)(?:\\/\\d+)?(?![\\w-])`, 'g');
 const HEX = /['"`]#[0-9a-fA-F]{3,8}['"`]/g;
+// Colour functions in components (style props, chart options): they don't follow the theme either
+const FUNCTION = /(?<![\w-])(?:rgba?|hsla?)\(\s*\d/g;
 
 export function problems(file, text) {
     const found = [...text.matchAll(CLASS)].map(m => m[0]);
-    if (file.endsWith('.tsx')) found.push(...[...text.matchAll(HEX)].map(m => m[0]));
+    if (file.endsWith('.tsx')) found.push(...[...text.matchAll(HEX)].map(m => m[0]), ...[...text.matchAll(FUNCTION)].map(m => m[0]));
     return found;
 }
 
 function selfTest() {
     const bad = [['A.tsx', 'className="p-2 text-slate-400"'], ['A.tsx', "'hover:bg-white/5'"], ['A.tsx', "style={{ color: '#123456' }}"],
-        ['a.ts', "'border border-red-400/40'"]];
+        ['a.ts', "'border border-red-400/40'"], ['A.tsx', "cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}"]];
     const good = [['A.tsx', 'className="text-muted bg-danger/15 border-line"'], ['a.ts', "export const C = '#64748b';"],
         ['A.tsx', 'className="text-xs border-2 bg-surface/50"']];
     const failed = [...bad.filter(([f, t]) => problems(f, t).length === 0), ...good.filter(([f, t]) => problems(f, t).length > 0)];

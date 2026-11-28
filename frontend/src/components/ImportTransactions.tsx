@@ -330,7 +330,7 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
                     )}
                     <div className="overflow-x-auto max-h-96 overflow-y-auto border border-line rounded-lg">
                         <table className="w-full text-sm">
-                            <thead className="bg-surface-strong sticky top-0">
+                            <thead className="bg-surface-strong backdrop-blur-glass sticky top-0">
                                 <tr className="text-left text-muted">
                                     <th className="p-2">{t('importing.columns.line')}</th>
                                     <th className="p-2">{t('importing.columns.date')}</th>

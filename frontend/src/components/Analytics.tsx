@@ -49,7 +49,7 @@ export default function Analytics() {
     const COLORS = SERIES;
     // Axes, grid and tooltip in the person's theme
     const chart = chartTheme();
-    const tooltipStyle = { backgroundColor: chart.tooltip, border: `1px solid ${chart.grid}`, borderRadius: '8px' };
+    const tooltipStyle = { backgroundColor: chart.tooltip, backdropFilter: chart.blur, border: `1px solid ${chart.grid}`, borderRadius: '8px' };
 
     // Spending per day of this month, up to today: days still to come aren't zero spending, they're left out
     const today = new Date();
@@ -176,7 +176,7 @@ export default function Analytics() {
                         <YAxis stroke={chart.axis} />
                         <Tooltip
                             formatter={(value) => money(Number(value))}
-                            cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                            cursor={{ fill: chart.cursor }}
                             contentStyle={tooltipStyle}
                             labelStyle={{ color: chart.text }}
                         />

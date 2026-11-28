@@ -296,7 +296,7 @@ export default function Dashboard() {
                     <>
                         <button type="button" aria-label={t('common.close')} onClick={() => setMoreOpen(false)}
                             className="fixed inset-0 -z-10 bg-page/40 cursor-default" />
-                        <div className="absolute bottom-full inset-x-0 p-2 bg-surface-strong border-t border-line grid gap-1">
+                        <div className="absolute bottom-full inset-x-0 p-2 bg-surface-strong backdrop-blur-glass border-t border-line grid gap-1">
                             {rest.map(tab => (
                                 <button key={tab} type="button" onClick={() => selectTab(tab)}
                                     aria-current={activeTab === tab ? 'page' : undefined}
