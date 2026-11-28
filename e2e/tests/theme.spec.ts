@@ -1,0 +1,23 @@
+import { expect, test } from '@playwright/test';
+import { login, newParent } from './helpers';
+
+// Themes (family-hub design 2026-11-28): the family look from family-hub-theme, with the person's theme from the hub
+test('the page loads theme-init.js', async ({ request }) => {
+    const response = await request.get('http://localhost:3100/theme-init.js');
+    expect(response.status()).toBe(200);
+    expect(response.headers()['content-type']).toContain('javascript');
+    expect(await response.text()).toContain('family-theme');
+});
+
+test('the person theme is applied after login', async ({ page, request }) => {
+    const parent = await newParent(request);
+    await page.goto('/');
+    await page.evaluate(() => localStorage.removeItem('family-theme'));
+    const errors = await login(page, parent);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'aurora');
+    // Applied from who is logged in (written to storage), not only from the last page load
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('family-theme'))).toBe('aurora');
+    const blur = await page.locator('.glass-card').first().evaluate(e => getComputedStyle(e).backdropFilter);
+    expect(blur).toContain('blur');
+    expect(errors).toEqual([]);
+});

@@ -1,10 +1,11 @@
+import { applyTheme } from 'family-hub-theme';
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import api, { errorCode, goToHubLogout, renewsAtHub } from './api';
 import { applyLanguage, type Language } from './i18n';
 import type { FamilyUser } from './family';
 
 // The logged-in person: a family member, with the language they picked in the hub
-type User = FamilyUser & { language: Language };
+type User = FamilyUser & { language: Language; theme: string };
 
 // Where the login stands: still asking, logged in, logged in at the hub without access here, or the hub can't be reached
 export type AuthState = 'loading' | 'in' | 'no_access' | 'hub_down';
@@ -44,6 +45,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const apply = useCallback((found: Found) => {
         if (found.user) {
             applyLanguage(found.user.language);
+            applyTheme(found.user.theme);
             setUser(found.user);
         }
         setState(found.state);
@@ -59,11 +61,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     const refreshUser = async () => {
         const response = await api.get('/api/v1/me');
         applyLanguage(response.data.language);
+        applyTheme(response.data.theme);
         setUser(response.data);
     };
 
     // Logs out in the family hub: that ends the login for every family app, then shows the hub's login
     const logout = async () => {
+        // The hub's login page comes next: the default look there, not this person's
+        applyTheme(null);
         await goToHubLogout();
     };
 
