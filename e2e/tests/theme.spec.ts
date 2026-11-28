@@ -18,8 +18,8 @@ test('the person theme is applied after login', async ({ page, request }) => {
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'aurora');
     // Applied from who is logged in (written to storage), not only from the last page load
     await expect.poll(() => page.evaluate(() => localStorage.getItem('family-theme'))).toBe('aurora');
-    const blur = await page.locator('.glass-card').first().evaluate(e => getComputedStyle(e).backdropFilter);
-    expect(blur).toContain('blur');
+    // Asked again until it holds: a card being replaced while the page loads has no style (family-hub CI 2026-11-28)
+    await expect.poll(() => page.locator('.glass-card').first().evaluate(e => getComputedStyle(e).backdropFilter)).toContain('blur');
     expect(errors).toEqual([]);
 });
 
@@ -30,6 +30,5 @@ test('the confirm dialog covers the page', async ({ page, request }) => {
     await login(page, parent);
     await answerConfirmsYourself(page);
     await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
-    const blur = await appConfirm(page).evaluate(e => getComputedStyle(e).backdropFilter);
-    expect(blur).toContain('blur');
+    await expect.poll(() => appConfirm(page).evaluate(e => getComputedStyle(e).backdropFilter)).toContain('blur');
 });
