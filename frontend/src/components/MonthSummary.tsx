@@ -36,29 +36,29 @@ export default function MonthSummary({ balance, version }: { balance: number; ve
         // On a phone the balance spans the row and the two month cards sit side by side below it
         <div data-testid="summary-cards" className="grid grid-cols-2 md:grid-cols-3 gap-3 md:gap-4">
             <div className={`${card} col-span-2 md:col-span-1`}>
-                <h3 className={`text-emerald-400 ${heading}`}>{t('accounts.myBalance')}</h3>
+                <h3 className={`text-success ${heading}`}>{t('accounts.myBalance')}</h3>
                 <p className="text-2xl md:text-3xl font-bold">{money(balance)}</p>
             </div>
             <div className={card} data-testid="spent-this-month">
-                <h3 className={`text-red-300 ${heading}`}>{t('overview.spent', { month: name })}</h3>
+                <h3 className={`text-danger ${heading}`}>{t('overview.spent', { month: name })}</h3>
                 <p className="text-xl md:text-3xl font-bold whitespace-nowrap">{month ? money(month.expenses) : '–'}</p>
                 {limit > 0 && (
                     <>
-                        <div className="mt-2 h-1.5 rounded-full bg-slate-700 overflow-hidden" aria-hidden>
-                            <div className={`h-full ${spent > limit ? 'bg-red-400' : spent > limit * 0.8 ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                        <div className="mt-2 h-1.5 rounded-full bg-pressed overflow-hidden" aria-hidden>
+                            <div className={`h-full ${spent > limit ? 'bg-danger' : spent > limit * 0.8 ? 'bg-warning' : 'bg-success'}`}
                                 style={{ width: `${Math.min(100, (spent / limit) * 100)}%` }} />
                         </div>
-                        <p className="mt-1 text-xs md:text-sm text-slate-400">{t('overview.ofBudget', { spent: money(spent), limit: money(limit) })}</p>
+                        <p className="mt-1 text-xs md:text-sm text-muted">{t('overview.ofBudget', { spent: money(spent), limit: money(limit) })}</p>
                     </>
                 )}
-                {over > 0 && <p className="mt-1 text-xs md:text-sm text-red-400">{t('overview.overBudget', { count: over })}</p>}
+                {over > 0 && <p className="mt-1 text-xs md:text-sm text-danger">{t('overview.overBudget', { count: over })}</p>}
             </div>
             <div className={card} data-testid="left-this-month">
-                <h3 className={`${left >= 0 ? 'text-sky-400' : 'text-red-400'} ${heading}`}>
+                <h3 className={`${left >= 0 ? 'text-accent' : 'text-danger'} ${heading}`}>
                     {t(left >= 0 ? 'overview.left' : 'overview.short', { month: name })}
                 </h3>
                 <p className="text-xl md:text-3xl font-bold whitespace-nowrap">{month ? money(Math.abs(left)) : '–'}</p>
-                {month && <p className="mt-1 text-xs md:text-sm text-slate-400">{t('overview.income', { amount: money(month.income) })}</p>}
+                {month && <p className="mt-1 text-xs md:text-sm text-muted">{t('overview.income', { amount: money(month.income) })}</p>}
             </div>
         </div>
     );

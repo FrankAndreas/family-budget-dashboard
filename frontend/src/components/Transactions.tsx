@@ -161,7 +161,7 @@ export default function Transactions({
                     {t('transactions.title')}
                     {(account.open_points ?? 0) > 0 && (
                         <button onClick={() => setOpenOnly(!openOnly)}
-                            className={`ml-3 text-sm font-normal px-2 py-0.5 rounded-full ${openOnly ? 'bg-amber-500/40 text-white' : 'bg-amber-500/20 text-amber-300'}`}>
+                            className={`ml-3 text-sm font-normal px-2 py-0.5 rounded-full ${openOnly ? 'bg-warning/40 text-ink' : 'bg-warning/20 text-warning'}`}>
                             {openOnly ? t('reconcile.showAll') : t('reconcile.openPoints', { count: account.open_points })}
                         </button>
                     )}
@@ -194,7 +194,7 @@ export default function Transactions({
             )}
 
             {!canEdit && (
-                <p className="text-sm text-slate-400 mb-3">
+                <p className="text-sm text-muted mb-3">
                     {t('transactions.readOnly', { owner: ownerName ?? t('transactions.theOwner') })}
                 </p>
             )}
@@ -228,18 +228,18 @@ export default function Transactions({
 
             <div className="space-y-6">
                 {shown.length === 0 ? (
-                    <p className="text-slate-400 text-center py-8">{t('transactions.none')}</p>
+                    <p className="text-muted text-center py-8">{t('transactions.none')}</p>
                 ) : found.length === 0 ? (
-                    <p className="text-slate-400 text-center py-8">{t('transactions.noneFound')}</p>
+                    <p className="text-muted text-center py-8">{t('transactions.noneFound')}</p>
                 ) : (
                     months.map(month => (
                         <section key={month.key} aria-label={formatMonth(month.key)}>
                             <div className="flex flex-wrap justify-between items-baseline gap-x-3 mb-2 px-1">
-                                <h3 className="font-semibold text-slate-200">{formatMonth(month.key)}</h3>
-                                <p className="text-sm text-slate-400" data-testid="month-totals">
-                                    {month.income > 0 && <span className="text-emerald-400">+ {money(month.income)}</span>}
+                                <h3 className="font-semibold text-ink">{formatMonth(month.key)}</h3>
+                                <p className="text-sm text-muted" data-testid="month-totals">
+                                    {month.income > 0 && <span className="text-success">+ {money(month.income)}</span>}
                                     {month.income > 0 && month.expenses < 0 && ' · '}
-                                    {month.expenses < 0 && <span className="text-red-400">{money(month.expenses)}</span>}
+                                    {month.expenses < 0 && <span className="text-danger">{money(month.expenses)}</span>}
                                     {filtering && ` · ${t('transactions.foundCount', { count: month.bookings.length })}`}
                                 </p>
                             </div>
@@ -266,7 +266,7 @@ export default function Transactions({
                     ))
                 )}
                 {found.length > limit && (
-                    <button onClick={() => setPaging({ view, limit: limit + PAGE })} className="w-full py-2 text-sm text-sky-400 hover:underline">
+                    <button onClick={() => setPaging({ view, limit: limit + PAGE })} className="w-full py-2 text-sm text-accent hover:underline">
                         {t('transactions.showMore', { count: found.length - limit })}
                     </button>
                 )}

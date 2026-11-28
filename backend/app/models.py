@@ -82,6 +82,11 @@ class User(Base):
     budgets: Mapped[list["Budget"]] = relationship("Budget", back_populates="user")
 
     @property
+    def theme(self) -> str:
+        """The person's look as the hub sends it (family-hub-theme); the page falls back for one it doesn't know."""
+        return str((self.settings or {}).get("theme") or "aurora")
+
+    @property
     def language(self) -> str:
         """Stored in settings; the default language if none was chosen."""
         from . import i18n

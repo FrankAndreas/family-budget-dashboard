@@ -10,7 +10,7 @@ interface Rule {
 }
 interface Form { text: string; category_id: string; receipt_expected: boolean }
 
-const field = 'p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+const field = 'p-2 rounded bg-field border border-line-strong text-ink';
 const empty: Form = { text: '', category_id: '', receipt_expected: false };
 
 // Rules for imported bookings (bank statements and files): text → category, matched as whole words, the longest text
@@ -124,59 +124,59 @@ export default function ImportRules({ version }: { version: number }) {
     return (
         <div className="mb-8">
             <h3 className="text-lg font-semibold mb-2">{t('importRules.title')}</h3>
-            <p className="text-slate-400 text-sm mb-3">{t('importRules.intro')}</p>
+            <p className="text-muted text-sm mb-3">{t('importRules.intro')}</p>
             <form onSubmit={add} className="flex flex-wrap items-center gap-2 mb-3">
                 {fields(form, setForm)}
                 <button type="submit" className="btn-primary text-sm">{t('importRules.add')}</button>
             </form>
-            <button onClick={addPresets} className="text-sm text-blue-400 hover:underline mb-3">{t('importRules.addPresets')}</button>
-            {message && <p role="status" className="text-sm text-slate-300 mb-2">{message}</p>}
+            <button onClick={addPresets} className="text-sm text-accent hover:underline mb-3">{t('importRules.addPresets')}</button>
+            {message && <p role="status" className="text-sm text-ink mb-2">{message}</p>}
             {rules.length === 0 ? (
-                <p className="text-sm text-slate-400">{t('importRules.none')}</p>
+                <p className="text-sm text-muted">{t('importRules.none')}</p>
             ) : (<>
                 <div className="flex flex-wrap items-center gap-2 mb-2">
                     <input type="search" value={query} onChange={e => setQuery(e.target.value)}
                         aria-label={t('importRules.search')} placeholder={t('importRules.search')}
-                        className="p-2 rounded bg-slate-800/50 border border-slate-500 text-white text-sm flex-1 min-w-40" />
+                        className="p-2 rounded bg-field border border-line-strong text-ink text-sm flex-1 min-w-40" />
                     {!query && (
                         <button type="button" onClick={() => setListOpen(!listOpen)} aria-expanded={listOpen}
-                            className="text-sm text-blue-400 hover:underline">
+                            className="text-sm text-accent hover:underline">
                             {listOpen ? t('importRules.hideList') : t('importRules.showList', { count: rules.length })}
                         </button>
                     )}
                 </div>
-                {query && listed.length === 0 && <p className="text-sm text-slate-400">{t('importRules.noMatch')}</p>}
+                {query && listed.length === 0 && <p className="text-sm text-muted">{t('importRules.noMatch')}</p>}
                 <ul className="space-y-2" aria-label={t('importRules.title')}>
                     {listed.map(rule => (
-                        <li key={rule.id} className="p-2 rounded bg-slate-800/30 text-sm">
+                        <li key={rule.id} className="p-2 rounded bg-surface text-sm">
                             {editing?.id === rule.id ? (
                                 <form onSubmit={save} className="flex flex-wrap items-center gap-2">
                                     {fields(editing.form, f => setEditing({ id: rule.id, form: f }))}
                                     <button type="submit" className="btn-primary text-sm">{t('common.save')}</button>
-                                    <button type="button" onClick={() => setEditing(null)} className="text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                                    <button type="button" onClick={() => setEditing(null)} className="text-muted hover:text-ink">{t('common.cancel')}</button>
                                 </form>
                             ) : (
                                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                                     <span className="flex-1">
                                         {rule.text} → {rule.category}
-                                        {rule.receipt_expected && <span className="ml-2 text-xs text-amber-300">{t('importRules.receiptExpected')}</span>}
+                                        {rule.receipt_expected && <span className="ml-2 text-xs text-warning">{t('importRules.receiptExpected')}</span>}
                                     </span>
                                     <button onClick={() => setEditing({
                                         id: rule.id,
                                         form: { text: rule.text, category_id: rule.category_id, receipt_expected: rule.receipt_expected },
-                                    })} className="text-slate-400 hover:text-white">{t('common.edit')}</button>
+                                    })} className="text-muted hover:text-ink">{t('common.edit')}</button>
                                     <button
                                         onClick={() => setShown(shown === rule.id ? null : rule.id)}
-                                        className="text-slate-400 hover:text-white"
+                                        className="text-muted hover:text-ink"
                                     >
                                         {shown === rule.id ? t('importRules.hide') : t('importRules.show')}
                                     </button>
-                                    <button onClick={() => copy(rule)} className="text-blue-400 hover:underline">{t('importRules.copy')}</button>
-                                    <button onClick={() => remove(rule)} className="text-slate-400 hover:text-red-400">{t('common.delete')}</button>
+                                    <button onClick={() => copy(rule)} className="text-accent hover:underline">{t('importRules.copy')}</button>
+                                    <button onClick={() => remove(rule)} className="text-muted hover:text-danger">{t('common.delete')}</button>
                                 </div>
                             )}
                             {shown === rule.id && (
-                                <pre className="mt-2 p-2 rounded bg-slate-900/60 text-xs overflow-x-auto select-all">{rule.toml}</pre>
+                                <pre className="mt-2 p-2 rounded bg-surface-strong text-xs overflow-x-auto select-all">{rule.toml}</pre>
                             )}
                         </li>
                     ))}

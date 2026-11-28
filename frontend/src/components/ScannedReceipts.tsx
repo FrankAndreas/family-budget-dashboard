@@ -24,7 +24,7 @@ interface Props {
     onChecking: (checking: boolean) => void;
 }
 
-const field = 'p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+const field = 'p-2 rounded bg-field border border-line-strong text-ink';
 // The server's times are UTC without an offset
 const utc = (value: string) => new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
 
@@ -39,8 +39,8 @@ function Thumbnail({ photo, label }: { photo: InboxPhoto; label: string }) {
         return () => { if (shown) URL.revokeObjectURL(shown); };
     }, [photo.id]);
     return url
-        ? <img src={url} alt={label} className="h-14 w-14 shrink-0 rounded object-cover bg-slate-900/60" />
-        : <div className="h-14 w-14 shrink-0 rounded bg-slate-900/60" />;
+        ? <img src={url} alt={label} className="h-14 w-14 shrink-0 rounded object-cover bg-surface-strong" />
+        : <div className="h-14 w-14 shrink-0 rounded bg-surface-strong" />;
 }
 
 // The photo next to the form: the paper is gone, so this is what the AI's reading is checked against. A tap shows it
@@ -59,7 +59,7 @@ function ReceiptPhoto({ attachment }: { attachment: AttachmentInfo }) {
     if (!url) return null;
     return (
         <button type="button" onClick={() => setZoomed(!zoomed)} aria-label={zoomed ? t('scan.fit') : t('scan.zoom')}
-            className={`block w-full rounded-lg bg-slate-900/60 ${zoomed ? 'max-h-[80vh] overflow-auto' : ''}`}>
+            className={`block w-full rounded-lg bg-surface-strong ${zoomed ? 'max-h-[80vh] overflow-auto' : ''}`}>
             <img src={url} alt={t('scan.receiptPhoto')}
                 className={zoomed ? 'max-w-none' : 'mx-auto max-h-[60vh] w-auto max-w-full object-contain'} />
         </button>
@@ -140,7 +140,7 @@ export default function ScannedReceipts({ photos: loaded, reload, accounts, cate
         const index = photos.findIndex(p => p.id === current.photo.id);
         return (
             <div className="space-y-3">
-                <p className="text-sm text-slate-400">{t('scan.checking', { n: index + 1, count: photos.length })}</p>
+                <p className="text-sm text-muted">{t('scan.checking', { n: index + 1, count: photos.length })}</p>
                 <ReceiptPhoto attachment={current.result.attachment} />
                 <label className="block font-semibold">
                     {t('scan.accountForCheck')}
@@ -173,34 +173,34 @@ export default function ScannedReceipts({ photos: loaded, reload, accounts, cate
     const first = photos.find(photo => accountFor(photo));
     return (
         <div className="mb-4 space-y-3">
-            {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
+            {error && <p role="alert" className="text-danger text-sm">{error}</p>}
             <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm text-slate-400">{t('scan.waitingIntro', { count: photos.length })}</p>
+                <p className="text-sm text-muted">{t('scan.waitingIntro', { count: photos.length })}</p>
                 <button type="button" className="btn-primary text-sm" disabled={!first || busy} onClick={() => check(first)}>
                     {t('scan.checkNext')}
                 </button>
             </div>
             <ul className="space-y-2">
                 {photos.map((photo, index) => (
-                    <li key={photo.id} className="p-3 rounded-lg bg-slate-800/30 flex flex-wrap justify-between gap-2">
+                    <li key={photo.id} className="p-3 rounded-lg bg-surface flex flex-wrap justify-between gap-2">
                         <div className="flex gap-3 min-w-0">
                             <Thumbnail photo={photo} label={t('scan.photo', { n: index + 1 })} />
                             <div className="min-w-0">
                                 <p className="font-semibold">
                                     {describe(photo)}
                                     {photo.duplicate && (
-                                        <span className="ml-2 inline-block whitespace-nowrap text-xs font-normal px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                                        <span className="ml-2 inline-block whitespace-nowrap text-xs font-normal px-2 py-0.5 rounded-full bg-warning/20 text-warning">
                                             {t('scan.duplicate')}
                                         </span>
                                     )}
                                 </p>
-                                <p className="text-sm text-slate-400">
+                                <p className="text-sm text-muted">
                                     {photo.person_name ? t('scan.takenBy', { name: photo.person_name }) : t('scan.takerGone')}
                                     {' · '}{formatDate(utc(photo.taken_at))}, {formatTime(utc(photo.taken_at))}
                                 </p>
                                 {/* The other parent's photo, and their accounts aren't shared for booking: say why nothing is chosen */}
                                 {photo.person_id && photo.person_id !== user?.id && !photo.suggested_account_id && !chosen[photo.id] && (
-                                    <p className="text-sm text-slate-400">
+                                    <p className="text-sm text-muted">
                                         {t('scan.notYourAccounts', { name: photo.person_name })}
                                     </p>
                                 )}
@@ -214,7 +214,7 @@ export default function ScannedReceipts({ photos: loaded, reload, accounts, cate
                             </select>
                             <button type="button" className="btn-primary text-sm" disabled={!accountFor(photo) || busy}
                                 onClick={() => check(photo)}>{t('scan.check')}</button>
-                            <button type="button" className="text-slate-400 hover:text-red-400 text-sm"
+                            <button type="button" className="text-muted hover:text-danger text-sm"
                                 onClick={() => remove(photo)}>{t('inbox.delete')}</button>
                         </div>
                     </li>

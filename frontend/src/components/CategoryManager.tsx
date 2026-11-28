@@ -12,7 +12,7 @@ const GROUPS = ['INCOME', 'EXPENSE', 'TRANSFER'] as const;
 
 const USES = ['transactions', 'budgets', 'planned_costs', 'import_rules', 'article_rules', 'items'] as const;
 
-const field = 'p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+const field = 'p-2 rounded bg-field border border-line-strong text-ink';
 
 // Settings → Categories (parents): add, rename, retype and delete; the app's own categories (🔒) only change icon
 export default function CategoryManager() {
@@ -83,8 +83,8 @@ export default function CategoryManager() {
 
     return (
         <Section id="categories" title={t('categories.title')}>
-            <p className="text-sm text-slate-400 mb-4">{t('categories.intro')}</p>
-            {error && <p role="alert" className="text-red-400 text-sm mb-3">{error}</p>}
+            <p className="text-sm text-muted mb-4">{t('categories.intro')}</p>
+            {error && <p role="alert" className="text-danger text-sm mb-3">{error}</p>}
 
             <form onSubmit={add} className="flex flex-wrap gap-2 mb-6">
                 <input aria-label={t('categories.newName')} placeholder={t('categories.newPlaceholder')} value={form.name} maxLength={50} required
@@ -106,7 +106,7 @@ export default function CategoryManager() {
                         {sorted(group).map(category => {
                             const used = describe(usage[category.id]);
                             return (
-                                <li key={category.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2 rounded bg-slate-800/30 text-sm">
+                                <li key={category.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-2 rounded bg-surface text-sm">
                                     {editing?.id === category.id ? (
                                         <form onSubmit={save} className="flex flex-wrap gap-2 flex-1">
                                             <input aria-label={t('categories.iconOf', { name: category.name })} value={editing.icon} maxLength={8}
@@ -122,12 +122,12 @@ export default function CategoryManager() {
                                                 </select>
                                             </>)}
                                             <button type="submit" className="btn-primary text-xs">{t('common.save')}</button>
-                                            <button type="button" onClick={() => setEditing(null)} className="text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                                            <button type="button" onClick={() => setEditing(null)} className="text-muted hover:text-ink">{t('common.cancel')}</button>
                                         </form>
                                     ) : (<>
                                         <span className="w-6 text-center">{category.icon}</span>
                                         <span className="flex-1">{category.name}{category.system_key && <span title={t('categories.locked')}> 🔒</span>}</span>
-                                        {used && <span className="text-slate-400">{used}</span>}
+                                        {used && <span className="text-muted">{used}</span>}
                                         <button onClick={() => setEditing({ id: category.id, name: category.name, type: category.type, icon: category.icon ?? '' })}
                                             className="link-edit">{t('common.edit')}</button>
                                         {!category.system_key && !used && (

@@ -57,25 +57,25 @@ export default function RemoveMember({ member, onDone, onCancel }: Props) {
         }
     };
 
-    const select = 'p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+    const select = 'p-2 rounded bg-field border border-line-strong text-ink';
 
     return (
-        <form onSubmit={remove} className="mt-3 p-4 rounded-lg border border-red-500/40 bg-red-500/10 space-y-3">
+        <form onSubmit={remove} className="mt-3 p-4 rounded-lg border border-danger/40 bg-danger/10 space-y-3">
             <p className="font-semibold">{t('removeMember.question', { name: member.username })}</p>
-            <p className="text-sm text-slate-300">{t('removeMember.warning')}</p>
-            {items === null && !error && <p className="text-sm text-slate-400">{t('removeMember.loading')}</p>}
+            <p className="text-sm text-ink">{t('removeMember.warning')}</p>
+            {items === null && !error && <p className="text-sm text-muted">{t('removeMember.loading')}</p>}
             {items && items.length > 0 && (
                 <div className="space-y-2">
-                    <p className="text-sm text-slate-300">{t('removeMember.where')}</p>
+                    <p className="text-sm text-ink">{t('removeMember.where')}</p>
                     <label className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <span className="text-slate-400">{t('removeMember.moveAll')}</span>
+                        <span className="text-muted">{t('removeMember.moveAll')}</span>
                         <select className={select} defaultValue="" onChange={(e) => moveAll(e.target.value)} aria-label={t('removeMember.moveAll')}>
                             <option value="" disabled>{t('removeMember.choose')}</option>
                             {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
                         </select>
                     </label>
                     {items.map(item => (
-                        <label key={keyOf(item)} className="flex flex-wrap items-center justify-between gap-2 p-2 bg-slate-800/30 rounded">
+                        <label key={keyOf(item)} className="flex flex-wrap items-center justify-between gap-2 p-2 bg-surface rounded">
                             <span>{item.kind === 'asset' ? '📦' : '🧾'} {item.name}</span>
                             <select
                                 className={select}
@@ -91,16 +91,16 @@ export default function RemoveMember({ member, onDone, onCancel }: Props) {
                     ))}
                 </div>
             )}
-            {error && <p role="alert" className="text-red-300 text-sm">{error}</p>}
+            {error && <p role="alert" className="text-danger text-sm">{error}</p>}
             <div className="flex gap-2">
                 <button
                     type="submit"
-                    className="px-4 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white font-semibold disabled:opacity-50"
+                    className="px-4 py-2 rounded-lg bg-danger hover:opacity-90 text-page font-semibold disabled:opacity-50"
                     disabled={!allDecided}
                 >
                     {t('removeMember.remove', { name: member.username })}
                 </button>
-                <button type="button" onClick={onCancel} className="px-4 text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                <button type="button" onClick={onCancel} className="px-4 text-muted hover:text-ink">{t('common.cancel')}</button>
             </div>
         </form>
     );

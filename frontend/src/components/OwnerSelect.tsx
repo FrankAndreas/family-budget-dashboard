@@ -21,14 +21,14 @@ export default function OwnerSelect({ value, onChange }: { value: string; onChan
             <select
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
-                className="w-full p-2 rounded bg-slate-800/50 border border-slate-500 text-white"
+                className="w-full p-2 rounded bg-field border border-line-strong text-ink"
                 aria-label={t('owner.label')}
             >
                 <option value={`owner:${user?.id}`}>{t('owner.mine')}</option>
                 {others.map(u => <option key={u.id} value={`owner:${u.id}`}>{t('owner.someones', { name: u.username })}</option>)}
                 {splits.map(split => <option key={split.id} value={`split:${split.id}`}>{t('owner.common', { name: split.name })}</option>)}
             </select>
-            {missing && <p className="mt-1 text-xs text-slate-400">{t('owner.othersHint')}</p>}
+            {missing && <p className="mt-1 text-xs text-muted">{t('owner.othersHint')}</p>}
         </div>
     );
 }

@@ -116,7 +116,7 @@ def _apply(db: Session, people: list[hub.HubPerson]) -> None:
             row.privacy_enabled = True
             row.has_allowance = True
         row.role = models.UserRole(person.role)
-        row.settings = {**(row.settings or {}), "language": person.language}
+        row.settings = {**(row.settings or {}), "language": person.language, "theme": person.theme}
         row.is_active = True
     for row in rows:
         if row.id not in listed:

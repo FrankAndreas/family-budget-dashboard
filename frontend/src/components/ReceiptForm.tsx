@@ -37,7 +37,7 @@ interface Row extends Omit<Item, 'amount'> {
     amount: string;
 }
 
-const field = 'p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+const field = 'p-2 rounded bg-field border border-line-strong text-ink';
 const today = () => localDay();
 
 const toRow = (item: Item): Row => ({ ...item, amount: item.amount.toFixed(2), person_id: item.person_id ?? null });
@@ -155,28 +155,28 @@ export default function ReceiptForm({
     };
 
     return (
-        <form onSubmit={save} className="mb-4 p-4 bg-slate-800/30 rounded-lg space-y-3">
+        <form onSubmit={save} className="mb-4 p-4 bg-surface rounded-lg space-y-3">
             <h3 className="font-semibold">{transaction ? t('receipt.editTitle') : scanned ? t('scan.checkTitle') : t('receipt.title')}</h3>
 
             {!scanned && (
-                <label className="block text-sm text-slate-400">
+                <label className="block text-sm text-muted">
                     {aiEnabled ? t('receipt.fileWithAi') : t('receipt.fileWithoutAi')}
                     <input type="file" aria-label={t('receipt.file')} accept="image/*,application/pdf,.eml,message/rfc822"
                         onChange={upload} disabled={reading}
-                        className="block mt-1 text-sm text-slate-400" />
+                        className="block mt-1 text-sm text-muted" />
                 </label>
             )}
-            {reading && <p className="text-blue-400">{t('receipt.reading')}</p>}
+            {reading && <p className="text-accent">{t('receipt.reading')}</p>}
             {attachments.length > 0 && (
                 <p className="text-sm flex flex-wrap gap-3">
                     {attachments.map(a => (
-                        <button type="button" key={a.id} onClick={() => openAttachment(a)} className="text-sky-400 hover:underline">
+                        <button type="button" key={a.id} onClick={() => openAttachment(a)} className="text-accent hover:underline">
                             📎 {a.filename}
                         </button>
                     ))}
                 </p>
             )}
-            {error && <p role="alert" className="text-red-400 text-sm">{error}</p>}
+            {error && <p role="alert" className="text-danger text-sm">{error}</p>}
 
             <div className="grid gap-2 md:grid-cols-3">
                 <input aria-label={t('receipt.description')} placeholder={t('receipt.description')} value={description}
@@ -197,7 +197,7 @@ export default function ReceiptForm({
 
             <ul className="space-y-2">
                 {rows.map((row, i) => (
-                    <li key={i} className="p-2 rounded bg-slate-900/40 space-y-2">
+                    <li key={i} className="p-2 rounded bg-surface space-y-2">
                         <div className="flex flex-wrap gap-2">
                             <input aria-label={t('receipt.itemName', { n: i + 1 })} value={row.name} required maxLength={120}
                                 onChange={e => update(i, { name: e.target.value })} className={`${field} flex-1 min-w-40`} />
@@ -207,20 +207,20 @@ export default function ReceiptForm({
                                 onChange={e => update(i, { category_id: e.target.value })} className={field}>
                                 {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                             </select>
-                            {row.source === 'rule' && <span className="self-center text-xs text-slate-400">{t('receipt.byArticleRule')}</span>}
+                            {row.source === 'rule' && <span className="self-center text-xs text-muted">{t('receipt.byArticleRule')}</span>}
                             <select aria-label={t('receipt.itemPerson', { n: i + 1 })} value={row.person_id ?? ''}
                                 onChange={e => update(i, { person_id: e.target.value || null })} className={field}>
                                 <option value="">{t('receipt.noPerson')}</option>
                                 {people.map(p => <option key={p.id} value={p.id}>{p.username}</option>)}
                             </select>
                             <button type="button" aria-label={t('receipt.removeItem', { n: i + 1 })}
-                                onClick={() => setRows(rows.filter((_, j) => j !== i))} className="text-slate-400 hover:text-red-400">✕</button>
+                                onClick={() => setRows(rows.filter((_, j) => j !== i))} className="text-muted hover:text-danger">✕</button>
                         </div>
                         {tags.length > 0 && (
                             <div className="flex flex-wrap gap-2 text-xs">
                                 {tags.map(tag => (
                                     <label key={tag.id} className={`px-2 py-0.5 rounded-full cursor-pointer border ${row.tag_ids.includes(tag.id)
-                                        ? 'bg-amber-500/20 border-amber-400 text-amber-200' : 'border-slate-600 text-slate-400'}`}>
+                                        ? 'bg-warning/20 border-warning text-warning' : 'border-line text-muted'}`}>
                                         <input type="checkbox" className="sr-only" checked={row.tag_ids.includes(tag.id)}
                                             aria-label={t('receipt.itemTag', { n: i + 1, tag: tag.name })}
                                             onChange={() => toggleTag(i, tag.id)} />
@@ -232,15 +232,15 @@ export default function ReceiptForm({
                     </li>
                 ))}
             </ul>
-            <button type="button" className="text-sm text-blue-400 hover:underline"
+            <button type="button" className="text-sm text-accent hover:underline"
                 onClick={() => setRows([...rows, { name: '', amount: '', category_id: defaultCategory, person_id: null, tag_ids: [] }])}>
                 {t('receipt.addItem')}
             </button>
 
             <p className="text-sm">
                 {t('receipt.sum', { amount: money(sum) })}
-                {total !== null && <span className="text-slate-400">{t('receipt.total', { amount: money(total) })}</span>}
-                {difference !== 0 && <span className="text-red-400">{t('receipt.difference', { amount: money(difference) })}</span>}
+                {total !== null && <span className="text-muted">{t('receipt.total', { amount: money(total) })}</span>}
+                {difference !== 0 && <span className="text-danger">{t('receipt.difference', { amount: money(difference) })}</span>}
             </p>
             {payments.length > 0 && (
                 <label className="block text-sm">
@@ -258,8 +258,8 @@ export default function ReceiptForm({
             )}
             <div className="flex gap-2">
                 <button type="submit" className="btn-primary" disabled={reading || sum <= 0}>{submitLabel ?? t('receipt.book')}</button>
-                {onSkip && <button type="button" onClick={onSkip} className="px-4 text-slate-300 hover:text-white">{t('scan.skip')}</button>}
-                <button type="button" onClick={onCancel} className="px-4 text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                {onSkip && <button type="button" onClick={onSkip} className="px-4 text-muted hover:text-ink">{t('scan.skip')}</button>}
+                <button type="button" onClick={onCancel} className="px-4 text-muted hover:text-ink">{t('common.cancel')}</button>
             </div>
         </form>
     );

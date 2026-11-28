@@ -294,18 +294,18 @@ export default function DataManager({ onDataChanged }: { onDataChanged?: () => v
 
             {status && (
                 <div role={status.kind === 'success' ? 'status' : 'alert'} className={`mb-6 p-3 rounded-lg flex justify-between items-center border ${status.kind === 'success'
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                    : 'bg-red-500/20 border-red-500/50 text-red-300'
+                    ? 'bg-success/20 border-success/50 text-success'
+                    : 'bg-danger/20 border-danger/50 text-danger'
                     }`}>
                     <span>{status.text}</span>
-                    <button onClick={() => setStatus(null)} className="hover:text-white" aria-label={t('data.dismiss')}>✕</button>
+                    <button onClick={() => setStatus(null)} className="hover:text-ink" aria-label={t('data.dismiss')}>✕</button>
                 </div>
             )}
 
             {/* Export Section */}
             <div className="mb-8">
                 <h3 className="text-lg font-semibold mb-4">{t('data.exportTitle')}</h3>
-                <p className="text-slate-400 mb-4">
+                <p className="text-muted mb-4">
                     <strong>{t('data.forAnalysis')}</strong>{t('data.forAnalysisText')}
                     <br />
                     <strong>{t('data.backup')}</strong>{t('data.backupText')}
@@ -326,36 +326,36 @@ export default function DataManager({ onDataChanged }: { onDataChanged?: () => v
             {/* Restore Section */}
             <div className="mb-8">
                 <h3 className="text-lg font-semibold mb-4">{t('data.restoreTitle')}</h3>
-                <p className="text-slate-400 mb-4">{t('data.restoreIntro')}</p>
-                <p className="text-sm text-slate-400 mb-4">{t('data.restoreAgain')}</p>
+                <p className="text-muted mb-4">{t('data.restoreIntro')}</p>
+                <p className="text-sm text-muted mb-4">{t('data.restoreAgain')}</p>
                 <input
                     type="file"
                     accept=".json"
                     aria-label={t('data.restoreFile')}
                     onChange={handleImport}
                     disabled={importing}
-                    className="block w-full text-sm text-slate-400
+                    className="block w-full text-sm text-muted
             file:mr-4 file:py-2 file:px-4
             file:rounded file:border-0
             file:text-sm file:font-semibold
-            file:bg-blue-500/20 file:text-blue-400
-            hover:file:bg-blue-500/30
+            file:bg-accent/20 file:text-accent
+            hover:file:bg-accent/30
             file:cursor-pointer cursor-pointer"
                 />
                 {importing && (
-                    <p className="mt-2 text-blue-400">{t('data.importing')}</p>
+                    <p className="mt-2 text-accent">{t('data.importing')}</p>
                 )}
             </div>
 
             {/* Privacy: only what applies to this family (nothing for a parent on their own) */}
             {(showChildPrivacy || privacyRules.length > 0) && (
-                <div className="pt-8 border-t border-slate-700">
+                <div className="pt-8 border-t border-line">
                     <h3 className="text-lg font-semibold mb-4">{t('data.privacyTitle')}</h3>
                     <div className="space-y-4">
                         {showChildPrivacy && (
-                            <div className="p-4 bg-slate-800/30 rounded-lg">
+                            <div className="p-4 bg-surface rounded-lg">
                                 <h4 className="font-semibold mb-2">{t('data.childPrivacy')}</h4>
-                                <p className="text-sm text-slate-400 mb-3">
+                                <p className="text-sm text-muted mb-3">
                                     {user?.role === 'CHILD' ? t('data.childPrivacyChild') : t('data.childPrivacyParent')}
                                 </p>
                                 {user?.role === 'CHILD' && (
@@ -371,14 +371,14 @@ export default function DataManager({ onDataChanged }: { onDataChanged?: () => v
                                     </label>
                                 )}
                                 {user?.role === 'PARENT' && (
-                                    <p className="text-sm text-slate-400 italic">{t('data.parentPrivacy')}</p>
+                                    <p className="text-sm text-muted italic">{t('data.parentPrivacy')}</p>
                                 )}
                             </div>
                         )}
                         {privacyRules.length > 0 && (
-                            <div className="p-4 bg-blue-500/10 border border-blue-500/30 rounded-lg">
-                                <h4 className="font-semibold mb-2 text-blue-400">{t('data.rulesTitle')}</h4>
-                                <ul className="text-sm text-slate-400 space-y-1">
+                            <div className="p-4 bg-accent/10 border border-accent/30 rounded-lg">
+                                <h4 className="font-semibold mb-2 text-accent">{t('data.rulesTitle')}</h4>
+                                <ul className="text-sm text-muted space-y-1">
                                     {privacyRules.map(rule => <li key={rule}>• {t(`data.rules.${rule}`)}</li>)}
                                 </ul>
                             </div>

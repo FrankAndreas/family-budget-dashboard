@@ -152,17 +152,17 @@ export default function CommonBudget() {
         return (
             <div className="glass-card p-6">
                 <h2 className="text-2xl font-bold mb-2">{t('commonBudget.title')}</h2>
-                <p className="text-slate-400">{t('commonBudget.needsSecondParent')}</p>
+                <p className="text-muted">{t('commonBudget.needsSecondParent')}</p>
             </div>
         );
     }
 
-    const input = 'w-full p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+    const input = 'w-full p-2 rounded bg-field border border-line-strong text-ink';
 
     return (
         <div className="space-y-6">
             {error && (
-                <div role="alert" className="p-4 bg-red-500/20 border border-red-500/50 rounded-lg text-red-300 flex justify-between">
+                <div role="alert" className="p-4 bg-danger/20 border border-danger/50 rounded-lg text-danger flex justify-between">
                     <span>{error}</span>
                     <button onClick={() => setError('')} aria-label={t('common.dismissError')}>✕</button>
                 </div>
@@ -174,18 +174,18 @@ export default function CommonBudget() {
                     owed > 0 ? (
                         <ul className="space-y-1">
                             {[...byAmount].reverse().map(b => (
-                                <li key={b.user_id} className={`text-lg font-semibold ${b.amount > 0.005 ? 'text-emerald-400' : b.amount < -0.005 ? 'text-red-300' : 'text-slate-400'}`}>
+                                <li key={b.user_id} className={`text-lg font-semibold ${b.amount > 0.005 ? 'text-success' : b.amount < -0.005 ? 'text-danger' : 'text-muted'}`}>
                                     {lineFor(b)}
                                 </li>
                             ))}
                         </ul>
                     ) : (
-                        <p className="text-2xl font-bold text-emerald-400">{t('commonBudget.allSettled')}</p>
+                        <p className="text-2xl font-bold text-success">{t('commonBudget.allSettled')}</p>
                     )
                 ) : owed > 0 && debtor && creditor ? (
                     <p className="text-2xl font-bold">{debtSentence(debtor.user_id, creditor.user_id, owed)}</p>
                 ) : (
-                    <p className="text-2xl font-bold text-emerald-400">{t('commonBudget.allSettled')}</p>
+                    <p className="text-2xl font-bold text-success">{t('commonBudget.allSettled')}</p>
                 )}
                 {owed > 0 && !settling && (
                     <button
@@ -196,7 +196,7 @@ export default function CommonBudget() {
                     </button>
                 )}
                 {settling && (
-                    <form onSubmit={settle} className="mt-4 p-4 bg-slate-800/30 rounded-lg space-y-2">
+                    <form onSubmit={settle} className="mt-4 p-4 bg-surface rounded-lg space-y-2">
                         {perParent && (['fromUser', 'toUser'] as const).map(key => (
                             <select
                                 key={key}
@@ -245,19 +245,19 @@ export default function CommonBudget() {
                                 {accountsOf(field.owner).map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
                             </select>
                         ))}
-                        <p className="text-xs text-slate-400">{t('commonBudget.accountsHint')}</p>
+                        <p className="text-xs text-muted">{t('commonBudget.accountsHint')}</p>
                         <div className="flex gap-2">
                             <button type="submit" className="btn-primary flex-1">{t('commonBudget.recordPayment')}</button>
-                            <button type="button" onClick={() => setSettling(null)} className="px-4 text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                            <button type="button" onClick={() => setSettling(null)} className="px-4 text-muted hover:text-ink">{t('common.cancel')}</button>
                         </div>
                     </form>
                 )}
                 {settlements.length > 0 && (
-                    <div className="mt-4 space-y-1 text-sm text-slate-400">
+                    <div className="mt-4 space-y-1 text-sm text-muted">
                         {settlements.slice(0, 5).map(s => (
                             <div key={s.id} className="flex justify-between gap-2">
                                 <span>{paymentLine(s)}</span>
-                                <button onClick={() => undoSettlement(s)} className="hover:text-red-400">{t('commonBudget.undo')}</button>
+                                <button onClick={() => undoSettlement(s)} className="hover:text-danger">{t('commonBudget.undo')}</button>
                             </div>
                         ))}
                     </div>
@@ -266,13 +266,13 @@ export default function CommonBudget() {
 
             <div className="glass-card p-6">
                 <h2 className="text-xl font-bold mb-1">{t('commonBudget.monthlyShares')}</h2>
-                <p className="text-sm text-slate-400 mb-4">{t('commonBudget.monthlySharesIntro')}</p>
+                <p className="text-sm text-muted mb-4">{t('commonBudget.monthlySharesIntro')}</p>
                 {overview.items.length === 0 ? (
-                    <p className="text-slate-400 text-sm">{t('commonBudget.nothingPlanned')}</p>
+                    <p className="text-muted text-sm">{t('commonBudget.nothingPlanned')}</p>
                 ) : (
                     <div className="space-y-1">
                         {overview.items.map(item => (
-                            <div key={item.id} className="flex justify-between p-2 bg-slate-800/30 rounded">
+                            <div key={item.id} className="flex justify-between p-2 bg-surface rounded">
                                 <span>{item.kind === 'asset' ? '📦 ' : ''}{item.name}</span>
                                 <span>{t('common.perMonth', { amount: money(item.monthly) })}</span>
                             </div>
@@ -291,14 +291,14 @@ export default function CommonBudget() {
             <div className="glass-card p-6">
                 <h2 className="text-xl font-bold mb-4">{t('commonBudget.sharedExpenses')}</h2>
                 {expenses.length === 0 ? (
-                    <p className="text-slate-400 text-sm">{t('commonBudget.noSharedExpenses')}</p>
+                    <p className="text-muted text-sm">{t('commonBudget.noSharedExpenses')}</p>
                 ) : (
                     <div className="space-y-2">
                         {expenses.map(e => (
-                            <div key={e.transaction_id} className="p-3 bg-slate-800/30 rounded-lg flex flex-wrap justify-between gap-2">
+                            <div key={e.transaction_id} className="p-3 bg-surface rounded-lg flex flex-wrap justify-between gap-2">
                                 <div>
                                     <p className="font-semibold">{e.description || t('common.noDescription')}</p>
-                                    <p className="text-sm text-slate-400">
+                                    <p className="text-sm text-muted">
                                         {t(isMe(e.payer_id) ? 'commonBudget.paidByYou' : 'commonBudget.paidBy', {
                                             date: formatDate(e.date), name: nameOf(e.payer_id), split: e.split_name ?? t('commonBudget.deletedSplit'),
                                         })}
@@ -306,7 +306,7 @@ export default function CommonBudget() {
                                 </div>
                                 <div className="text-right">
                                     <p className="font-bold">{money(e.amount)}</p>
-                                    <p className="text-xs text-slate-400">
+                                    <p className="text-xs text-muted">
                                         {Object.entries(e.shares).map(([id, amount]) => `${nameOf(id)} ${money(amount)}`).join(' · ')}
                                     </p>
                                 </div>

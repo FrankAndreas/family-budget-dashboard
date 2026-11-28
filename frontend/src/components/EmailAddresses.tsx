@@ -41,15 +41,15 @@ export default function EmailAddresses({ member, addresses, onChanged }: Props) 
 
     return (
         <div className="mt-3 text-sm">
-            <p className="text-slate-400">{t('emails.label')}</p>
+            <p className="text-muted">{t('emails.label')}</p>
             {addresses.length === 0
-                ? <p className="text-slate-400">{t('emails.none')}</p>
+                ? <p className="text-muted">{t('emails.none')}</p>
                 : (
                     <ul className="flex flex-wrap gap-2 mt-1">
                         {addresses.map(email => (
-                            <li key={email.id} className="px-2 py-0.5 rounded-full border border-slate-600">
+                            <li key={email.id} className="px-2 py-0.5 rounded-full border border-line">
                                 {email.address}
-                                <button type="button" onClick={() => remove(email)} className="ml-2 text-slate-400 hover:text-red-400"
+                                <button type="button" onClick={() => remove(email)} className="ml-2 text-muted hover:text-danger"
                                     aria-label={t('emails.remove', { address: email.address })}>✕</button>
                             </li>
                         ))}
@@ -58,10 +58,10 @@ export default function EmailAddresses({ member, addresses, onChanged }: Props) 
             <form onSubmit={add} className="mt-2 flex flex-wrap gap-2">
                 <input type="email" required value={address} onChange={e => setAddress(e.target.value)}
                     aria-label={t('emails.newFor', { name: member.username })} placeholder={t('emails.placeholder')}
-                    className="p-2 rounded bg-slate-800/50 border border-slate-500 text-white flex-1 min-w-48" />
-                <button type="submit" className="text-blue-400 hover:underline">{t('emails.add')}</button>
+                    className="p-2 rounded bg-field border border-line-strong text-ink flex-1 min-w-48" />
+                <button type="submit" className="text-accent hover:underline">{t('emails.add')}</button>
             </form>
-            {error && <p role="alert" className="text-red-400 mt-1">{error}</p>}
+            {error && <p role="alert" className="text-danger mt-1">{error}</p>}
         </div>
     );
 }

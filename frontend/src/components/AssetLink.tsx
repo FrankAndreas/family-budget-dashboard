@@ -27,7 +27,7 @@ export default function AssetLink({ assets, assetId, purchase, onChange, classNa
                 ))}
             </select>
             {assetId && (
-                <label className="text-sm text-slate-300 flex items-center gap-2 mb-2">
+                <label className="text-sm text-ink flex items-center gap-2 mb-2">
                     <input type="checkbox" checked={purchase} onChange={(e) => onChange(assetId, e.target.checked)} />
                     {t('transactions.isPurchase')}
                 </label>

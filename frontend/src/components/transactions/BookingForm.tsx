@@ -25,7 +25,7 @@ interface Props {
     onError: (message: string) => void;
 }
 
-export const field = 'w-full mb-2 p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+export const field = 'w-full mb-2 p-2 rounded bg-field border border-line-strong text-ink';
 
 const emptyForm = () => ({
     amount: '', description: '', category_id: '', member_id: '', split_id: '', asset_id: '', asset_purchase: false,
@@ -91,7 +91,7 @@ export default function BookingForm({
     };
 
     return (
-        <form ref={formRef} onSubmit={handleSubmit} className="scroll-mt-4 mb-4 p-4 bg-slate-800/30 rounded-lg">
+        <form ref={formRef} onSubmit={handleSubmit} className="scroll-mt-4 mb-4 p-4 bg-surface rounded-lg">
             <input
                 type="number"
                 step="0.01"
@@ -143,7 +143,7 @@ export default function BookingForm({
                 </optgroup>
             </select>
             {isExpense(form.category_id) && (
-                <label className="flex items-center gap-2 mb-2 text-sm text-slate-300">
+                <label className="flex items-center gap-2 mb-2 text-sm text-ink">
                     <input type="checkbox" checked={form.refund} onChange={e => setForm({ ...form, refund: e.target.checked })} />
                     {t('transactions.refund')}
                 </label>
@@ -179,7 +179,7 @@ export default function BookingForm({
                     {editing ? t('transactions.saveChanges') : t('transactions.addTransaction')}
                 </button>
                 {editing && (
-                    <button type="button" onClick={onCancel} className="px-4 text-slate-400 hover:text-white">
+                    <button type="button" onClick={onCancel} className="px-4 text-muted hover:text-ink">
                         {t('common.cancel')}
                     </button>
                 )}

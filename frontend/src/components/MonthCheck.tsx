@@ -47,7 +47,7 @@ export default function MonthCheck<A extends Account>({ accounts, canBook, versi
         return (
             <div className="glass-card px-4 py-3 sm:px-6 flex flex-wrap items-baseline gap-x-3 gap-y-1" data-testid="month-check">
                 <h2 className="font-semibold">{t('monthCheck.title')}</h2>
-                <p className="text-sm text-emerald-400">
+                <p className="text-sm text-success">
                     ✓ {accounts.map(a => a.name).join(', ')}: {t('monthCheck.allAddUp')}
                 </p>
             </div>
@@ -57,27 +57,27 @@ export default function MonthCheck<A extends Account>({ accounts, canBook, versi
     return (
         <div className="glass-card p-6" data-testid="month-check">
             <h2 className="text-xl font-bold mb-1">{t('monthCheck.title')}</h2>
-            <p className="text-sm text-slate-400 mb-4">{t('monthCheck.intro')}</p>
-            {error && <p role="alert" className="text-red-400 text-sm mb-2">{error}</p>}
+            <p className="text-sm text-muted mb-4">{t('monthCheck.intro')}</p>
+            {error && <p role="alert" className="text-danger text-sm mb-2">{error}</p>}
             {accounts.map(account => {
                 const open = months[account.id] ?? [];
                 return (
                     <div key={account.id} className="mb-4">
                         <h3 className="font-semibold">{account.name}</h3>
                         {open.length === 0 ? (
-                            <p className="text-sm text-emerald-400">{t('monthCheck.allAddUp')}</p>
+                            <p className="text-sm text-success">{t('monthCheck.allAddUp')}</p>
                         ) : (
                             <ul className="space-y-2 mt-2">
                                 {open.map(m => (
-                                    <li key={m.month} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm p-2 rounded bg-slate-800/30">
+                                    <li key={m.month} className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm p-2 rounded bg-surface">
                                         <span className="font-medium w-36">{formatMonth(m.month)}</span>
-                                        <span className="text-slate-400">{t('monthCheck.moneyIn', { amount: money(m.money_in) })}</span>
-                                        <span className="text-slate-400">{t('monthCheck.moneyOut', { amount: money(m.money_out) })}</span>
+                                        <span className="text-muted">{t('monthCheck.moneyIn', { amount: money(m.money_in) })}</span>
+                                        <span className="text-muted">{t('monthCheck.moneyOut', { amount: money(m.money_out) })}</span>
                                         <span>{m.difference > 0
                                             ? t('monthCheck.notTracked', { amount: money(m.difference) })
                                             : t('monthCheck.receiptsOver', { amount: money(-m.difference) })}</span>
                                         {m.booked ? (
-                                            <span className="text-amber-400">{t('monthCheck.alreadyBooked')}</span>
+                                            <span className="text-warning">{t('monthCheck.alreadyBooked')}</span>
                                         ) : canBook(account) && (
                                             <button onClick={() => book(account, m)} className="btn-primary text-xs">
                                                 {m.difference > 0 ? t('monthCheck.bookUnknown') : t('monthCheck.bookOtherIncome')}

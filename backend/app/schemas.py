@@ -18,6 +18,8 @@ class User(UserBase):
     is_active: bool = True
     # Stored in users.settings; the default language if none was chosen (models.User.language)
     language: str = "de"
+    # The person's look from the hub (family-hub-theme)
+    theme: str = "aurora"
 
     class Config:
         from_attributes = True

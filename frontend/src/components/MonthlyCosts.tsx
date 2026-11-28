@@ -60,7 +60,7 @@ export default function MonthlyCosts({ splits, onChange }: { splits: Split[]; on
         }
     };
 
-    const input = 'w-full p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+    const input = 'w-full p-2 rounded bg-field border border-line-strong text-ink';
 
     return (
         <div className="glass-card p-6">
@@ -75,10 +75,10 @@ export default function MonthlyCosts({ splits, onChange }: { splits: Split[]; on
                     </button>
                 )}
             </div>
-            {splits.length === 0 && <p className="text-slate-400 text-sm">{t('monthlyCosts.needsSplit')}</p>}
-            {error && <p role="alert" className="mb-3 text-red-300">{error}</p>}
+            {splits.length === 0 && <p className="text-muted text-sm">{t('monthlyCosts.needsSplit')}</p>}
+            {error && <p role="alert" className="mb-3 text-danger">{error}</p>}
             {form && (
-                <form onSubmit={save} className="mb-4 p-4 bg-slate-800/30 rounded-lg grid gap-2 md:grid-cols-2">
+                <form onSubmit={save} className="mb-4 p-4 bg-surface rounded-lg grid gap-2 md:grid-cols-2">
                     <input className={input} placeholder={t('monthlyCosts.namePlaceholder')} value={form.name}
                         onChange={(e) => setForm({ ...form, name: e.target.value })} aria-label={t('monthlyCosts.name')} required />
                     <input className={input} type="number" step="0.01" min="0.01" placeholder={t('monthlyCosts.amountPlaceholder')} value={form.amount}
@@ -94,16 +94,16 @@ export default function MonthlyCosts({ splits, onChange }: { splits: Split[]; on
                     </select>
                     <div className="flex gap-2 md:col-span-2">
                         <button type="submit" className="btn-primary flex-1">{form.id ? t('common.save') : t('monthlyCosts.addCost')}</button>
-                        <button type="button" onClick={() => setForm(null)} className="px-4 text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                        <button type="button" onClick={() => setForm(null)} className="px-4 text-muted hover:text-ink">{t('common.cancel')}</button>
                     </div>
                 </form>
             )}
             <div className="space-y-2">
                 {costs.map(cost => (
-                    <div key={cost.id} className="p-3 bg-slate-800/30 rounded-lg flex justify-between items-center gap-2">
+                    <div key={cost.id} className="p-3 bg-surface rounded-lg flex justify-between items-center gap-2">
                         <div>
                             <p className="font-semibold">{cost.name}</p>
-                            <p className="text-sm text-slate-400">{splits.find(s => s.id === cost.split_id)?.name ?? t('monthlyCosts.splitFallback')}</p>
+                            <p className="text-sm text-muted">{splits.find(s => s.id === cost.split_id)?.name ?? t('monthlyCosts.splitFallback')}</p>
                         </div>
                         <div className="flex items-center gap-3">
                             <p className="font-bold">{t('common.perMonth', { amount: money(cost.amount) })}</p>
@@ -112,12 +112,12 @@ export default function MonthlyCosts({ splits, onChange }: { splits: Split[]; on
                                     id: cost.id, name: cost.name, category_id: cost.category_id,
                                     amount: String(cost.amount), split_id: cost.split_id ?? splits[0]?.id ?? ''
                                 })}
-                                className="text-slate-400 hover:text-blue-400"
+                                className="text-muted hover:text-accent"
                                 aria-label={t('monthlyCosts.edit')}
                             >
                                 ✎
                             </button>
-                            <button onClick={() => remove(cost)} className="text-slate-400 hover:text-red-400" aria-label={t('monthlyCosts.delete')}>✕</button>
+                            <button onClick={() => remove(cost)} className="text-muted hover:text-danger" aria-label={t('monthlyCosts.delete')}>✕</button>
                         </div>
                     </div>
                 ))}

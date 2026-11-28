@@ -124,15 +124,15 @@ export default function BudgetManager() {
     };
 
     const getProgressColor = (percentage: number) => {
-        if (percentage >= 100) return 'bg-red-500';
-        if (percentage >= 80) return 'bg-yellow-500';
-        return 'bg-emerald-500';
+        if (percentage >= 100) return 'bg-danger';
+        if (percentage >= 80) return 'bg-warning';
+        return 'bg-success';
     };
 
     const getProgressTextColor = (percentage: number) => {
-        if (percentage >= 100) return 'text-red-400';
-        if (percentage >= 80) return 'text-yellow-400';
-        return 'text-emerald-400';
+        if (percentage >= 100) return 'text-danger';
+        if (percentage >= 80) return 'text-warning';
+        return 'text-success';
     };
 
     return (
@@ -153,25 +153,25 @@ export default function BudgetManager() {
             </div>
 
             {!canManage && activeScope && (
-                <p className="mb-4 text-sm text-slate-400">
+                <p className="mb-4 text-sm text-muted">
                     {t('budgets.viewing', { scope: activeScope.label })}
                 </p>
             )}
 
             {error && (
-                <div role="alert" className="mb-4 p-3 bg-red-500/20 border border-red-500/50 rounded-lg text-red-300 flex justify-between items-center">
+                <div role="alert" className="mb-4 p-3 bg-danger/20 border border-danger/50 rounded-lg text-danger flex justify-between items-center">
                     <span>{error}</span>
-                    <button onClick={() => setError('')} className="text-red-300 hover:text-white" aria-label={t('common.dismissError')}>✕</button>
+                    <button onClick={() => setError('')} className="text-danger hover:text-ink" aria-label={t('common.dismissError')}>✕</button>
                 </div>
             )}
 
             {showAddBudget && canManage && (
-                <form onSubmit={handleAddBudget} className="mb-6 p-4 bg-slate-800/30 rounded-lg">
+                <form onSubmit={handleAddBudget} className="mb-6 p-4 bg-surface rounded-lg">
                     <select
                         value={newBudget.category_id}
                         onChange={(e) => setNewBudget({ ...newBudget, category_id: e.target.value })}
                         aria-label={t('budgets.category')}
-                        className="w-full mb-2 p-2 rounded bg-slate-800/50 border border-slate-500 text-white"
+                        className="w-full mb-2 p-2 rounded bg-field border border-line-strong text-ink"
                         required
                     >
                         <option value="">{t('budgets.selectCategory')}</option>
@@ -196,14 +196,14 @@ export default function BudgetManager() {
                         aria-label={t('budgets.limit')}
                         value={newBudget.limit}
                         onChange={(e) => setNewBudget({ ...newBudget, limit: e.target.value })}
-                        className="w-full mb-2 p-2 rounded bg-slate-800/50 border border-slate-500 text-white"
+                        className="w-full mb-2 p-2 rounded bg-field border border-line-strong text-ink"
                         required
                     />
                     <select
                         value={newBudget.period}
                         onChange={(e) => setNewBudget({ ...newBudget, period: e.target.value })}
                         aria-label={t('budgets.period')}
-                        className="w-full mb-2 p-2 rounded bg-slate-800/50 border border-slate-500 text-white"
+                        className="w-full mb-2 p-2 rounded bg-field border border-line-strong text-ink"
                     >
                         <option value="MONTHLY">{t('budgets.monthly')}</option>
                         <option value="YEARLY">{t('budgets.yearly')}</option>
@@ -214,20 +214,20 @@ export default function BudgetManager() {
 
             <div className="space-y-4">
                 {budgets.length === 0 ? (
-                    <p className="text-slate-400 text-center py-8">{t('budgets.none')}</p>
+                    <p className="text-muted text-center py-8">{t('budgets.none')}</p>
                 ) : (
                     budgets.map(budget => (
-                        <div key={budget.id} className="p-4 bg-slate-800/30 rounded-lg">
+                        <div key={budget.id} className="p-4 bg-surface rounded-lg">
                             <div className="flex justify-between items-center mb-2">
                                 <div>
                                     <h3 className="font-semibold text-lg">{budgetName(budget)}</h3>
-                                    <p className="text-sm text-slate-400">{budget.period === 'YEARLY' ? t('budgets.thisYear') : t('budgets.thisMonth')}</p>
+                                    <p className="text-sm text-muted">{budget.period === 'YEARLY' ? t('budgets.thisYear') : t('budgets.thisMonth')}</p>
                                 </div>
                                 <div className="text-right">
                                     <p className={`text-2xl font-bold ${getProgressTextColor(budget.percentage)}`}>
                                         {money(budget.spent)} / {money(budget.limit)}
                                     </p>
-                                    <p className="text-sm text-slate-400">
+                                    <p className="text-sm text-muted">
                                         {budget.percentage.toFixed(1)}%
                                         {canManage && <button
                                             onClick={() => setEditingBudget({ id: budget.id, limit: budget.limit.toString(), period: budget.period })}
@@ -255,27 +255,27 @@ export default function BudgetManager() {
                                         min="0.01"
                                         value={editingBudget.limit}
                                         onChange={(e) => setEditingBudget({ ...editingBudget, limit: e.target.value })}
-                                        className="flex-1 p-2 rounded bg-slate-800/50 border border-slate-500 text-white"
+                                        className="flex-1 p-2 rounded bg-field border border-line-strong text-ink"
                                         aria-label={t('budgets.limit')}
                                         required
                                     />
                                     <select
                                         value={editingBudget.period}
                                         onChange={(e) => setEditingBudget({ ...editingBudget, period: e.target.value })}
-                                        className="p-2 rounded bg-slate-800/50 border border-slate-500 text-white"
+                                        className="p-2 rounded bg-field border border-line-strong text-ink"
                                         aria-label={t('budgets.period')}
                                     >
                                         <option value="MONTHLY">{t('budgets.monthly')}</option>
                                         <option value="YEARLY">{t('budgets.yearly')}</option>
                                     </select>
                                     <button type="submit" className="btn-primary text-sm">{t('common.save')}</button>
-                                    <button type="button" onClick={() => setEditingBudget(null)} className="px-3 text-sm text-slate-400 hover:text-white">
+                                    <button type="button" onClick={() => setEditingBudget(null)} className="px-3 text-sm text-muted hover:text-ink">
                                         {t('common.cancel')}
                                     </button>
                                 </form>
                             )}
 
-                            <div className="w-full bg-slate-700 rounded-full h-3 overflow-hidden">
+                            <div className="w-full bg-pressed rounded-full h-3 overflow-hidden">
                                 <div
                                     className={`h-full ${getProgressColor(budget.percentage)} transition-all duration-300`}
                                     style={{ width: `${Math.min(budget.percentage, 100)}%` }}
@@ -283,12 +283,12 @@ export default function BudgetManager() {
                             </div>
 
                             {budget.percentage >= 100 && (
-                                <div className="mt-2 p-2 bg-red-500/20 border border-red-500/50 rounded text-red-400 text-sm">
+                                <div className="mt-2 p-2 bg-danger/20 border border-danger/50 rounded text-danger text-sm">
                                     {t('budgets.exceeded', { amount: money(budget.spent - budget.limit) })}
                                 </div>
                             )}
                             {budget.percentage >= 80 && budget.percentage < 100 && (
-                                <div className="mt-2 p-2 bg-yellow-500/20 border border-yellow-500/50 rounded text-yellow-400 text-sm">
+                                <div className="mt-2 p-2 bg-warning/20 border border-warning/50 rounded text-warning text-sm">
                                     {t('budgets.warning', { percent: budget.percentage.toFixed(1) })}
                                 </div>
                             )}

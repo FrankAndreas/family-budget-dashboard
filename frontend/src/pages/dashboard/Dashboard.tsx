@@ -147,15 +147,15 @@ export default function Dashboard() {
             <header className="glass-card px-4 py-3 sm:p-6 mb-4 sm:mb-6">
                 <div className="flex justify-between items-center gap-3">
                     <div className="shrink-0 sm:shrink sm:min-w-0">
-                        <h1 className="text-xl sm:text-3xl font-bold whitespace-nowrap bg-gradient-to-r from-cyan-400 to-fuchsia-400 bg-clip-text text-transparent">
+                        <h1 className="text-xl sm:text-3xl font-bold whitespace-nowrap bg-gradient-to-r from-accent to-accent-2 bg-clip-text text-transparent">
                             {t('common.appName')}
                         </h1>
-                        <p className="hidden sm:block text-slate-400 mt-1">
+                        <p className="hidden sm:block text-muted mt-1">
                             {t('dashboard.welcome', { name: user?.username, role: user ? t(`common.roles.${user.role}`) : '' })}
                         </p>
                     </div>
                     <div className="flex items-center justify-end gap-3 min-w-0">
-                        <span className="sm:hidden text-sm text-slate-400 truncate" data-testid="who">
+                        <span className="sm:hidden text-sm text-muted truncate" data-testid="who">
                             {user?.username} ({user ? t(`common.roles.${user.role}`) : ''})
                         </span>
                         <button onClick={() => void logout()} className="btn-secondary shrink-0 py-1.5 sm:py-[0.6em]">
@@ -180,8 +180,8 @@ export default function Dashboard() {
                                 selectTab(tab);
                             }}
                             className={`flex-1 whitespace-nowrap py-2 px-3 sm:py-3 sm:px-4 rounded-lg font-semibold transition-all ${activeTab === tab
-                                ? 'bg-blue-500/20 text-blue-400 border-2 border-blue-400'
-                                : 'text-slate-400 hover:bg-slate-800/30'
+                                ? 'bg-accent/20 text-accent border-2 border-accent'
+                                : 'text-muted hover:bg-surface'
                                 }`}
                         >
                             {t(`dashboard.tabs.${tab}`)}
@@ -191,7 +191,7 @@ export default function Dashboard() {
                 {moreTabs && (
                     <button type="button" aria-label={t('dashboard.moreTabs')}
                         onClick={() => tabRow.current?.scrollBy({ left: tabRow.current.clientWidth * 0.8, behavior: 'smooth' })}
-                        className="absolute right-0 inset-y-0 w-12 rounded-r-2xl flex items-center justify-end pr-2 text-2xl text-slate-300 bg-gradient-to-l from-slate-900 via-slate-900/80 to-transparent">
+                        className="absolute right-0 inset-y-0 w-12 rounded-r-2xl flex items-center justify-end pr-2 text-2xl text-ink bg-gradient-to-l from-page via-page/80 to-transparent">
                         ›
                     </button>
                 )}
@@ -200,9 +200,9 @@ export default function Dashboard() {
             {/* Tab Content (and a failed load above it) */}
             <main>
             {error && (
-                <div role="alert" className="mb-6 p-4 bg-red-500/20 border border-red-500/50 rounded-lg text-red-300 flex justify-between items-center">
+                <div role="alert" className="mb-6 p-4 bg-danger/20 border border-danger/50 rounded-lg text-danger flex justify-between items-center">
                     <span>{error}</span>
-                    <button onClick={() => setError('')} className="text-red-300 hover:text-white" aria-label={t('common.dismissError')}>✕</button>
+                    <button onClick={() => setError('')} className="text-danger hover:text-ink" aria-label={t('common.dismissError')}>✕</button>
                 </div>
             )}
             {activeTab === 'overview' && (
@@ -291,16 +291,16 @@ export default function Dashboard() {
 
             {/* Phone: the tabs at the bottom, in reach of the thumb */}
             <nav aria-label={t('dashboard.tabsLabel')}
-                className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-slate-900/95 backdrop-blur border-t border-slate-700 pb-[env(safe-area-inset-bottom)]">
+                className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-surface-strong backdrop-blur border-t border-line pb-[env(safe-area-inset-bottom)]">
                 {moreOpen && (
                     <>
                         <button type="button" aria-label={t('common.close')} onClick={() => setMoreOpen(false)}
-                            className="fixed inset-0 -z-10 bg-black/40 cursor-default" />
-                        <div className="absolute bottom-full inset-x-0 p-2 bg-slate-900 border-t border-slate-700 grid gap-1">
+                            className="fixed inset-0 -z-10 bg-page/40 cursor-default" />
+                        <div className="absolute bottom-full inset-x-0 p-2 bg-surface-strong backdrop-blur-glass border-t border-line grid gap-1">
                             {rest.map(tab => (
                                 <button key={tab} type="button" onClick={() => selectTab(tab)}
                                     aria-current={activeTab === tab ? 'page' : undefined}
-                                    className={`text-left px-4 py-3 rounded-lg font-semibold ${activeTab === tab ? 'bg-blue-500/20 text-blue-400' : 'text-slate-200 hover:bg-slate-800'}`}>
+                                    className={`text-left px-4 py-3 rounded-lg font-semibold ${activeTab === tab ? 'bg-accent/20 text-accent' : 'text-ink hover:bg-surface-strong'}`}>
                                     {t(`dashboard.tabs.${tab}`)}
                                 </button>
                             ))}
@@ -311,7 +311,7 @@ export default function Dashboard() {
                     {main.map(tab => (
                         <button key={tab} type="button" onClick={() => selectTab(tab)} aria-label={t(`dashboard.tabs.${tab}`)}
                             aria-current={activeTab === tab ? 'page' : undefined}
-                            className={`flex-1 flex flex-col items-center py-2 min-h-14 ${activeTab === tab ? 'text-blue-400' : 'text-slate-400'}`}>
+                            className={`flex-1 flex flex-col items-center py-2 min-h-14 ${activeTab === tab ? 'text-accent' : 'text-muted'}`}>
                             <span className="text-xl leading-none" aria-hidden>{split(tab).icon}</span>
                             <span className="text-[11px] mt-1 font-semibold" aria-hidden>{split(tab).name}</span>
                         </button>
@@ -319,7 +319,7 @@ export default function Dashboard() {
                     {rest.length > 0 && (
                         <button type="button" onClick={() => setMoreOpen(!moreOpen)} aria-label={t('dashboard.moreTabs')}
                             aria-expanded={moreOpen}
-                            className={`flex-1 flex flex-col items-center py-2 min-h-14 ${rest.includes(activeTab as Tab) || moreOpen ? 'text-blue-400' : 'text-slate-400'}`}>
+                            className={`flex-1 flex flex-col items-center py-2 min-h-14 ${rest.includes(activeTab as Tab) || moreOpen ? 'text-accent' : 'text-muted'}`}>
                             <span className="text-xl leading-none" aria-hidden>☰</span>
                             <span className="text-[11px] mt-1 font-semibold" aria-hidden>{t('dashboard.moreTabsShort')}</span>
                         </button>

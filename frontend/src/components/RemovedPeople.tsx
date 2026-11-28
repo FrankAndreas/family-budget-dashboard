@@ -23,14 +23,14 @@ export default function RemovedPeople({ onChanged }: { onChanged: (message: stri
     return (
         <section aria-labelledby="removed-people" className="space-y-3">
             <h3 id="removed-people" className="text-lg font-semibold">{t('removedPeople.title')}</h3>
-            <p className="text-sm text-slate-400">{t('removedPeople.intro')}</p>
-            {error && <p role="alert" className="text-red-300">{error}</p>}
+            <p className="text-sm text-muted">{t('removedPeople.intro')}</p>
+            {error && <p role="alert" className="text-danger">{error}</p>}
             {removed.map(person => (
-                <div key={person.id} className="p-4 bg-slate-800/30 rounded-lg">
+                <div key={person.id} className="p-4 bg-surface rounded-lg">
                     <div className="flex flex-wrap justify-between items-center gap-3">
                         <span className="font-semibold">{person.username}</span>
                         {deleting !== person.id && (
-                            <button onClick={() => setDeleting(person.id)} className="text-sm text-slate-400 hover:text-red-400"
+                            <button onClick={() => setDeleting(person.id)} className="text-sm text-muted hover:text-danger"
                                 aria-label={t('removedPeople.deleteOf', { name: person.username })}>
                                 {t('removedPeople.delete')}
                             </button>

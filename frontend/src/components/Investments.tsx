@@ -179,7 +179,7 @@ export default function Investments() {
             onRestore={() => call(() => api.delete(`/api/v1/assets/${asset.id}/archive`), t('investments.archiveFailed'))} />
     );
 
-    const input = 'w-full p-2 rounded bg-slate-800/50 border border-slate-500 text-white';
+    const input = 'w-full p-2 rounded bg-field border border-line-strong text-ink';
 
     // The typed new tag becomes a chip, and the field is free for the next one; an existing tag's name ticks it
     const addNewTag = () => {
@@ -203,7 +203,7 @@ export default function Investments() {
                     <select
                         value={filter}
                         onChange={(e) => setFilter(e.target.value as Filter)}
-                        className="p-2 rounded bg-slate-800/50 border border-slate-500 text-white"
+                        className="p-2 rounded bg-field border border-line-strong text-ink"
                         aria-label={t('investments.show')}
                     >
                         {FILTERS.map(f => <option key={f} value={f}>{t(`investments.filters.${f}`)}</option>)}
@@ -213,43 +213,43 @@ export default function Investments() {
                     )}
                 </div>
             </div>
-            <p className="text-sm text-slate-400 mb-4">{t('investments.intro')}</p>
-            {error && <p role="alert" className="mb-3 text-red-300">{error}</p>}
+            <p className="text-sm text-muted mb-4">{t('investments.intro')}</p>
+            {error && <p role="alert" className="mb-3 text-danger">{error}</p>}
 
             {form && (
-                <form ref={formRef} onSubmit={save} className="scroll-mt-4 mb-6 p-4 bg-slate-800/30 rounded-lg grid gap-2 md:grid-cols-2">
+                <form ref={formRef} onSubmit={save} className="scroll-mt-4 mb-6 p-4 bg-surface rounded-lg grid gap-2 md:grid-cols-2">
                     <select className={`${input} md:col-span-2`} value={form.kind} aria-label={t('investments.kind')}
                         onChange={(e) => setForm({ ...form, kind: e.target.value as Asset['kind'] })}>
                         <option value="PURCHASE">{t('investments.kinds.PURCHASE')}</option>
                         <option value="LEASE">{t('investments.kinds.LEASE')}</option>
                     </select>
                     {/* Labels above the fields, so a filled-in field still says what it is */}
-                    <label className="text-sm text-slate-400">{t('investments.name')}
+                    <label className="text-sm text-muted">{t('investments.name')}
                         <input className={input} placeholder={t('investments.namePlaceholder')} value={form.name}
                             onChange={(e) => setForm({ ...form, name: e.target.value })} required />
                     </label>
-                    <label className="text-sm text-slate-400">{lease ? t('investments.downPayment') : t('investments.price')}
+                    <label className="text-sm text-muted">{lease ? t('investments.downPayment') : t('investments.price')}
                         <input className={input} type="number" step="0.01" min="0.01" value={form.price}
                             onChange={(e) => setForm({ ...form, price: e.target.value })} required />
                     </label>
-                    <label className="text-sm text-slate-400">{lease ? t('investments.leaseStart') : t('investments.boughtOn')}
+                    <label className="text-sm text-muted">{lease ? t('investments.leaseStart') : t('investments.boughtOn')}
                         <input className={input} type="date" value={form.purchase_date}
                             onChange={(e) => setForm({ ...form, purchase_date: e.target.value })} required />
                     </label>
-                    <label className="text-sm text-slate-400">{lease ? t('investments.lifespanLease') : t('investments.lifespan')}
+                    <label className="text-sm text-muted">{lease ? t('investments.lifespanLease') : t('investments.lifespan')}
                         <input className={input} type="number" min="1" max="100" step="1" value={form.lifespan_years}
                             onChange={(e) => setForm({ ...form, lifespan_years: e.target.value })} required />
                     </label>
                     {lease && (<>
-                        <label className="text-sm text-slate-400">{t('investments.leaseRate')}
+                        <label className="text-sm text-muted">{t('investments.leaseRate')}
                             <input className={input} type="number" step="0.01" min="0" value={form.lease_rate} required
                                 onChange={(e) => setForm({ ...form, lease_rate: e.target.value })} />
                         </label>
-                        <label className="text-sm text-slate-400">{t('investments.leaseMonths')}
+                        <label className="text-sm text-muted">{t('investments.leaseMonths')}
                             <input className={input} type="number" step="1" min="1" max="240" value={form.lease_months} required
                                 onChange={(e) => setForm({ ...form, lease_months: e.target.value })} />
                         </label>
-                        <label className="text-sm text-slate-400">{t('investments.leaseFinal')}
+                        <label className="text-sm text-muted">{t('investments.leaseFinal')}
                             <input className={input} type="number" step="0.01" min="0" value={form.lease_final}
                                 onChange={(e) => setForm({ ...form, lease_final: e.target.value })} />
                         </label>
@@ -257,12 +257,12 @@ export default function Investments() {
                     <OwnerSelect value={form.owner} onChange={(owner) => setForm({ ...form, owner })} />
                     {/* Any number of tags: the investment shows in each one's group */}
                     <fieldset className="md:col-span-2 flex flex-wrap items-center gap-2 text-xs">
-                        <legend className="text-sm text-slate-400 mb-1">{t('investments.tags')}</legend>
+                        <legend className="text-sm text-muted mb-1">{t('investments.tags')}</legend>
                         {tags.map(tag => {
                             const on = form.tag_ids.includes(tag.id);
                             return (
                                 <label key={tag.id} className={`px-2 py-0.5 rounded-full cursor-pointer border ${on
-                                    ? 'bg-amber-500/20 border-amber-400 text-amber-200' : 'border-slate-600 text-slate-400'}`}>
+                                    ? 'bg-warning/20 border-warning text-warning' : 'border-line text-muted'}`}>
                                     <input type="checkbox" className="sr-only" checked={on}
                                         aria-label={t('investments.tagOf', { tag: tag.name })}
                                         onChange={() => setForm({ ...form, tag_ids: on ? form.tag_ids.filter(id => id !== tag.id) : [...form.tag_ids, tag.id] })} />
@@ -271,14 +271,14 @@ export default function Investments() {
                             );
                         })}
                         {form.newTags.map(name => (
-                            <span key={name} className="px-2 py-0.5 rounded-full border bg-amber-500/20 border-amber-400 text-amber-200">
+                            <span key={name} className="px-2 py-0.5 rounded-full border bg-warning/20 border-warning text-warning">
                                 {name}
-                                <button type="button" className="ml-1 hover:text-white" aria-label={t('investments.removeNewTag', { name })}
+                                <button type="button" className="ml-1 hover:text-ink" aria-label={t('investments.removeNewTag', { name })}
                                     onClick={() => setForm({ ...form, newTags: form.newTags.filter(other => other !== name) })}>✕</button>
                             </span>
                         ))}
                         {form.newTag === null ? (
-                            <button type="button" className="px-2 py-0.5 rounded-full border border-dashed border-slate-600 text-slate-400 hover:text-white"
+                            <button type="button" className="px-2 py-0.5 rounded-full border border-dashed border-line text-muted hover:text-ink"
                                 onClick={() => setForm({ ...form, newTag: '' })}>{t('investments.newTag')}</button>
                         ) : (
                             <span className="flex items-center gap-1">
@@ -287,7 +287,7 @@ export default function Investments() {
                                     // Enter adds the tag instead of saving the form
                                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addNewTag(); } }}
                                     aria-label={t('investments.newTagName')} placeholder={t('investments.newTagName')} />
-                                <button type="button" className="px-2 py-1 rounded bg-slate-700 text-white text-sm" onClick={addNewTag}>
+                                <button type="button" className="px-2 py-1 rounded bg-pressed text-ink text-sm" onClick={addNewTag}>
                                     {t('investments.addTag')}
                                 </button>
                             </span>
@@ -297,15 +297,15 @@ export default function Investments() {
                         onChange={(e) => setForm({ ...form, notes: e.target.value })} aria-label={t('investments.notes')} />
                     <div className="flex gap-2 md:col-span-2">
                         <button type="submit" className="btn-primary flex-1">{form.id ? t('common.save') : t('investments.addItem')}</button>
-                        <button type="button" onClick={() => setForm(null)} className="px-4 text-slate-400 hover:text-white">{t('common.cancel')}</button>
+                        <button type="button" onClick={() => setForm(null)} className="px-4 text-muted hover:text-ink">{t('common.cancel')}</button>
                     </div>
                 </form>
             )}
 
             {shown.length === 0 ? (
                 <div className="text-center py-8">
-                    <p className="text-slate-400">{t('investments.none')}</p>
-                    <p className="text-sm text-slate-400 mt-2 max-w-lg mx-auto">{t('investments.emptyHint')}</p>
+                    <p className="text-muted">{t('investments.none')}</p>
+                    <p className="text-sm text-muted mt-2 max-w-lg mx-auto">{t('investments.emptyHint')}</p>
                 </div>
             ) : (
                 <div className="space-y-3">
@@ -314,7 +314,7 @@ export default function Investments() {
                             {t('investments.allTotal')}{' · '}<strong>{t('investments.perMonth', { amount: money(all.monthly) })}</strong>
                             {' · '}{t('investments.soFar', { amount: money(all.total) })}
                             {' · '}{t('investments.perYearTotal', { amount: money(all.perYear) })}
-                            {inSeveral && <span className="block text-slate-400">{t('investments.countedOnce')}</span>}
+                            {inSeveral && <span className="block text-muted">{t('investments.countedOnce')}</span>}
                         </p>
                     )}
                     {groups.map(group => (
