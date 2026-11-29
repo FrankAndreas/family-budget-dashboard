@@ -99,3 +99,18 @@ test('forms, tabs, charts and the confirm dialog', async ({ page, request }) => 
     await expect(page.getByRole('table', { name: '6-Month Comparison' })).toContainText("5'000.00");
     await expect(page.getByRole('table', { name: 'Spending per day (this month)' })).toContainText("2'250.00");
 });
+
+// Archived investments in the light themes: folded away, but readable once opened (they were faded to 80 %)
+for (const theme of ['light', 'pastel']) test(`archived investments (${theme})`, async ({ page, request }) => {
+    const parent = await newParent(request);
+    const me = (await call(request, parent, 'GET', '/me')).id;
+    const year = new Date().getFullYear();
+    const auto = await call(request, parent, 'POST', '/assets', { name: 'Auto', price: 30000, purchase_date: `${year - 4}-06-01`, lifespan_years: 10, owner_id: me, tag_ids: [] });
+    await call(request, parent, 'POST', `/assets/${auto.id}/archive`, { archived_on: `${year}-01-15` });
+    await showTheme(page, theme);
+    await login(page, parent);
+    await tab(page, '📦 Investments');
+    await page.getByText(/Archived \(1\)/).click();
+    await expect(page.locator('details[open]').getByRole('heading', { name: 'Auto' })).toBeVisible();
+    await noViolations(page, 'archived');
+});

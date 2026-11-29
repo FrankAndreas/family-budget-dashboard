@@ -129,6 +129,7 @@ export default function Analytics() {
                         <Tooltip
                             formatter={(value) => money(Number(value))}
                             contentStyle={tooltipStyle}
+                            itemStyle={{ color: chart.text }}
                             labelStyle={{ color: chart.text }}
                         />
                         {/* The names in the theme's ink: the series' colours are too light for text on white */}
@@ -179,6 +180,7 @@ export default function Analytics() {
                             formatter={(value) => money(Number(value))}
                             cursor={{ fill: chart.cursor }}
                             contentStyle={tooltipStyle}
+                            itemStyle={{ color: chart.text }}
                             labelStyle={{ color: chart.text }}
                         />
                         <Bar dataKey="expenses" fill={EXPENSE} radius={[4, 4, 0, 0]} maxBarSize={28} name={t('analytics.expensesSeries')} />
@@ -283,6 +285,7 @@ export default function Analytics() {
                                     <Tooltip
                                 formatter={(value) => money(Number(value))}
                                         contentStyle={tooltipStyle}
+                            itemStyle={{ color: chart.text }}
                                     />
                                 </PieChart>
                             </ResponsiveContainer>

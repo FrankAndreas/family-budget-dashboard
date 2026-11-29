@@ -79,3 +79,31 @@ test('the chart legend is readable in the light themes', async ({ page, request 
     });
     expect(color).toBe(ink);
 });
+
+// The chart's tooltip values are text too: in the theme's ink, not the series' light colours (review 2026-11-29)
+test('the chart tooltip is readable in the light themes', async ({ page, request }) => {
+    const parent = await newParent(request);
+    const account = await call(request, parent, 'POST', '/accounts', { name: 'Haushalt', type: 'BANK' });
+    const categories = await call(request, parent, 'GET', '/categories');
+    const salary = categories.find((c: { name: string }) => c.name === 'Salary').id;
+    await call(request, parent, 'POST', '/transactions', { account_id: account.id, category_id: salary, amount: 5000, description: 'Salary' });
+    await page.route('**/api/v1/me', async route => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), theme: 'light' } });
+    });
+    await login(page, parent);
+    await tab(page, 'Analytics');
+    await page.locator('.recharts-bar-rectangle').first().hover();
+    const item = page.locator('.recharts-tooltip-item').first();
+    await expect(item).toBeVisible();
+    const [color, ink] = await item.evaluate(e => {
+        const probe = document.createElement('span');
+        probe.style.color = 'var(--fh-ink)';
+        document.body.append(probe);
+        const found = [getComputedStyle(e).color, getComputedStyle(probe).color];
+        probe.remove();
+        return found;
+    });
+    expect(color).toBe(ink);
+});
