@@ -42,6 +42,10 @@ def family_hub(monkeypatch):
     yield fake
     hub.client.forget()
     hub_people.forget()
+    # Hub ids start at 1 in every test: no forced-refresh memory from the last one
+    from app import auth
+
+    auth._forced_for.clear()
 
 
 @pytest.fixture(autouse=True)
