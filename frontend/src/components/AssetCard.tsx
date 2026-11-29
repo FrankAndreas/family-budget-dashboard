@@ -32,13 +32,13 @@ export default function AssetCard({ asset, owner, alsoIn, canChange, expenses, o
             <div className="flex justify-between gap-2">
                 <h3 className="font-semibold text-lg">{asset.name}</h3>
                 {asset.planned && (
-                    <span className="text-xs px-2 py-0.5 h-fit rounded-full bg-accent/20 text-accent">{t('investments.planned')}</span>
+                    <span className="text-xs px-2 py-0.5 h-fit rounded-full bg-accent/20 text-ink">{t('investments.planned')}</span>
                 )}
                 {asset.is_due && (
-                    <span className="text-xs px-2 py-0.5 h-fit rounded-full bg-warning/20 text-warning">{t('investments.due')}</span>
+                    <span className="text-xs px-2 py-0.5 h-fit rounded-full bg-warning/20 text-ink">{t('investments.due')}</span>
                 )}
                 {leaseEndsSoon(asset) && (
-                    <span className="text-xs px-2 py-0.5 h-fit rounded-full bg-warning/20 text-warning">{t('investments.leaseEndsSoon')}</span>
+                    <span className="text-xs px-2 py-0.5 h-fit rounded-full bg-warning/20 text-ink">{t('investments.leaseEndsSoon')}</span>
                 )}
             </div>
             <p className="text-xs text-muted">

@@ -180,7 +180,7 @@ export default function Dashboard() {
                                 selectTab(tab);
                             }}
                             className={`flex-1 whitespace-nowrap py-2 px-3 sm:py-3 sm:px-4 rounded-lg font-semibold transition-all ${activeTab === tab
-                                ? 'bg-accent/20 text-accent border-2 border-accent'
+                                ? 'bg-accent/20 text-ink border-2 border-accent'
                                 : 'text-muted hover:bg-surface'
                                 }`}
                         >
@@ -200,7 +200,7 @@ export default function Dashboard() {
             {/* Tab Content (and a failed load above it) */}
             <main>
             {error && (
-                <div role="alert" className="mb-6 p-4 bg-danger/20 border border-danger/50 rounded-lg text-danger flex justify-between items-center">
+                <div role="alert" className="mb-6 p-4 bg-danger/20 border border-danger/50 rounded-lg text-ink flex justify-between items-center">
                     <span>{error}</span>
                     <button onClick={() => setError('')} className="text-danger hover:text-ink" aria-label={t('common.dismissError')}>✕</button>
                 </div>
@@ -300,7 +300,7 @@ export default function Dashboard() {
                             {rest.map(tab => (
                                 <button key={tab} type="button" onClick={() => selectTab(tab)}
                                     aria-current={activeTab === tab ? 'page' : undefined}
-                                    className={`text-left px-4 py-3 rounded-lg font-semibold ${activeTab === tab ? 'bg-accent/20 text-accent' : 'text-ink hover:bg-surface-strong'}`}>
+                                    className={`text-left px-4 py-3 rounded-lg font-semibold ${activeTab === tab ? 'bg-accent/20 text-ink' : 'text-ink hover:bg-surface-strong'}`}>
                                     {t(`dashboard.tabs.${tab}`)}
                                 </button>
                             ))}

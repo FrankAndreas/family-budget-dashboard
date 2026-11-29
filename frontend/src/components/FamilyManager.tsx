@@ -60,8 +60,8 @@ export default function FamilyManager() {
 
             {(error || notice) && (
                 <div className={`mb-4 p-3 rounded-lg flex justify-between items-center border ${error
-                    ? 'bg-danger/20 border-danger/50 text-danger'
-                    : 'bg-success/20 border-success/50 text-success'
+                    ? 'bg-danger/20 border-danger/50 text-ink'
+                    : 'bg-success/20 border-success/50 text-ink'
                     }`}>
                     <span>{error || notice}</span>
                     <button onClick={() => { setError(''); setNotice(''); }} className="hover:text-ink" aria-label={t('family.dismiss')}>✕</button>

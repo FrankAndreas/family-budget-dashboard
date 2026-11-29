@@ -270,8 +270,8 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
 
             {status && (
                 <div role={status.kind === 'success' ? 'status' : 'alert'} className={`mb-4 p-3 rounded-lg flex justify-between items-center border ${status.kind === 'success'
-                    ? 'bg-success/20 border-success/50 text-success'
-                    : 'bg-danger/20 border-danger/50 text-danger'
+                    ? 'bg-success/20 border-success/50 text-ink'
+                    : 'bg-danger/20 border-danger/50 text-ink'
                     }`}>
                     <span>{status.text}</span>
                     <button onClick={() => setStatus(null)} className="hover:text-ink" aria-label={t('importing.dismiss')}>✕</button>
@@ -288,7 +288,7 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
             file:mr-4 file:py-2 file:px-4
             file:rounded file:border-0
             file:text-sm file:font-semibold
-            file:bg-accent/20 file:text-accent
+            file:bg-accent/20 file:text-ink
             hover:file:bg-accent/30
             file:cursor-pointer cursor-pointer"
             />

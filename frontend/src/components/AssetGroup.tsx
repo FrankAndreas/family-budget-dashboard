@@ -25,7 +25,7 @@ export default function AssetGroup({ id, title, assets, children }: Props) {
                 <span className="text-sm"><strong>{t('investments.perMonth', { amount: money(sums.monthly) })}</strong></span>
                 <span className="text-sm text-muted">{t('investments.soFar', { amount: money(sums.total) })}</span>
                 {sums.dueSoon && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-warning/20 text-warning">{t('investments.dueSoon')}</span>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-warning/20 text-ink">{t('investments.dueSoon')}</span>
                 )}
             </summary>
             <div className="px-3 pb-3">
@@ -52,7 +52,8 @@ export function ArchivedGroup({ count, children }: { count: number; children: Re
                 <span aria-hidden="true" className="transition-transform group-open:rotate-90">›</span>
                 <h3 className="font-semibold">{t('investments.archived', { count })}</h3>
             </summary>
-            <div className="px-3 pb-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 opacity-80">{children}</div>
+            {/* Not faded: under 80 % opacity the cards' texts fell under 4.5:1 on white (light themes review 2026-11-29) */}
+            <div className="px-3 pb-3 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">{children}</div>
         </details>
     );
 }

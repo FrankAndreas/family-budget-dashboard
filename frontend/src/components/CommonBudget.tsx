@@ -162,7 +162,7 @@ export default function CommonBudget() {
     return (
         <div className="space-y-6">
             {error && (
-                <div role="alert" className="p-4 bg-danger/20 border border-danger/50 rounded-lg text-danger flex justify-between">
+                <div role="alert" className="p-4 bg-danger/20 border border-danger/50 rounded-lg text-ink flex justify-between">
                     <span>{error}</span>
                     <button onClick={() => setError('')} aria-label={t('common.dismissError')}>✕</button>
                 </div>

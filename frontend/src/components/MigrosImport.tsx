@@ -156,7 +156,7 @@ export default function MigrosImport({ file, onImported, onCancel }: Props) {
                                                     const on = line.tag_ids.includes(tag.id);
                                                     return (
                                                         <label key={tag.id} className={`px-2 py-0.5 rounded-full text-xs cursor-pointer border ${on
-                                                            ? 'bg-warning/20 border-warning text-warning' : 'border-line text-muted'}`}>
+                                                            ? 'bg-warning/20 border-warning text-ink' : 'border-line text-muted'}`}>
                                                             <input type="checkbox" className="sr-only" checked={on} disabled={busy}
                                                                 aria-label={t('migros.tag', { name: line.name, tag: tag.name })}
                                                                 onChange={() => changeArticle(line.key, {

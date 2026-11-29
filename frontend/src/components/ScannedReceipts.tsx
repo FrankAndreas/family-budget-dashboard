@@ -189,7 +189,7 @@ export default function ScannedReceipts({ photos: loaded, reload, accounts, cate
                                 <p className="font-semibold">
                                     {describe(photo)}
                                     {photo.duplicate && (
-                                        <span className="ml-2 inline-block whitespace-nowrap text-xs font-normal px-2 py-0.5 rounded-full bg-warning/20 text-warning">
+                                        <span className="ml-2 inline-block whitespace-nowrap text-xs font-normal px-2 py-0.5 rounded-full bg-warning/20 text-ink">
                                             {t('scan.duplicate')}
                                         </span>
                                     )}

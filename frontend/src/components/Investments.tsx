@@ -262,7 +262,7 @@ export default function Investments() {
                             const on = form.tag_ids.includes(tag.id);
                             return (
                                 <label key={tag.id} className={`px-2 py-0.5 rounded-full cursor-pointer border ${on
-                                    ? 'bg-warning/20 border-warning text-warning' : 'border-line text-muted'}`}>
+                                    ? 'bg-warning/20 border-warning text-ink' : 'border-line text-muted'}`}>
                                     <input type="checkbox" className="sr-only" checked={on}
                                         aria-label={t('investments.tagOf', { tag: tag.name })}
                                         onChange={() => setForm({ ...form, tag_ids: on ? form.tag_ids.filter(id => id !== tag.id) : [...form.tag_ids, tag.id] })} />
@@ -271,7 +271,7 @@ export default function Investments() {
                             );
                         })}
                         {form.newTags.map(name => (
-                            <span key={name} className="px-2 py-0.5 rounded-full border bg-warning/20 border-warning text-warning">
+                            <span key={name} className="px-2 py-0.5 rounded-full border bg-warning/20 border-warning text-ink">
                                 {name}
                                 <button type="button" className="ml-1 hover:text-ink" aria-label={t('investments.removeNewTag', { name })}
                                     onClick={() => setForm({ ...form, newTags: form.newTags.filter(other => other !== name) })}>✕</button>

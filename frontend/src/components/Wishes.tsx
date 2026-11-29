@@ -175,7 +175,7 @@ export default function Wishes() {
                             <button
                                 key={v}
                                 onClick={() => setView(v)}
-                                className={`px-3 py-2 rounded-lg text-sm font-semibold ${view === v ? 'bg-accent/30 text-accent' : 'text-muted hover:text-ink'}`}
+                                className={`px-3 py-2 rounded-lg text-sm font-semibold ${view === v ? 'bg-accent/30 text-ink' : 'text-muted hover:text-ink'}`}
                             >
                                 {v === 'lists' ? t('wishes.myLists') : t('wishes.familyPlan')}
                             </button>

@@ -28,9 +28,20 @@ async function family(request: APIRequestContext) {
     return parent;
 }
 
-async function everyTab(page: Page, request: APIRequestContext) {
+// A theme shown (light themes design 2026-11-29): only the person's theme in the answer the page sees is changed
+async function showTheme(page: Page, theme: string) {
+    await page.route('**/api/v1/me', async route => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), theme } });
+    });
+}
+
+async function everyTab(page: Page, request: APIRequestContext, theme = 'aurora') {
     test.setTimeout(120_000);
+    await showTheme(page, theme);
     const errors = await login(page, await family(request));
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     for (const name of TABS) {
         await tab(page, name);
         await expect(page).toHaveTitle(`${name} · Family Budget`);
@@ -39,16 +50,18 @@ async function everyTab(page: Page, request: APIRequestContext) {
     expect(errors).toEqual([]);
 }
 
-test('no accessibility violations on any tab', async ({ page, request }) => {
-    await everyTab(page, request);
-});
-
-test.describe('on a phone', () => {
-    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
-    test('no accessibility violations on any tab', async ({ page, request }) => {
-        await everyTab(page, request);
+for (const theme of ['aurora', 'light', 'pastel']) {
+    test(`no accessibility violations on any tab (${theme})`, async ({ page, request }) => {
+        await everyTab(page, request, theme);
     });
-});
+
+    test.describe('on a phone', () => {
+        test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+        test(`no accessibility violations on any tab (${theme})`, async ({ page, request }) => {
+            await everyTab(page, request, theme);
+        });
+    });
+}
 
 // The forms that open, the tab shown, the charts' numbers, the confirm dialog's focus
 test('forms, tabs, charts and the confirm dialog', async ({ page, request }) => {
@@ -85,4 +98,19 @@ test('forms, tabs, charts and the confirm dialog', async ({ page, request }) => 
     await tab(page, 'Analytics');
     await expect(page.getByRole('table', { name: '6-Month Comparison' })).toContainText("5'000.00");
     await expect(page.getByRole('table', { name: 'Spending per day (this month)' })).toContainText("2'250.00");
+});
+
+// Archived investments in the light themes: folded away, but readable once opened (they were faded to 80 %)
+for (const theme of ['light', 'pastel']) test(`archived investments (${theme})`, async ({ page, request }) => {
+    const parent = await newParent(request);
+    const me = (await call(request, parent, 'GET', '/me')).id;
+    const year = new Date().getFullYear();
+    const auto = await call(request, parent, 'POST', '/assets', { name: 'Auto', price: 30000, purchase_date: `${year - 4}-06-01`, lifespan_years: 10, owner_id: me, tag_ids: [] });
+    await call(request, parent, 'POST', `/assets/${auto.id}/archive`, { archived_on: `${year}-01-15` });
+    await showTheme(page, theme);
+    await login(page, parent);
+    await tab(page, '📦 Investments');
+    await page.getByText(/Archived \(1\)/).click();
+    await expect(page.locator('details[open]').getByRole('heading', { name: 'Auto' })).toBeVisible();
+    await noViolations(page, 'archived');
 });
