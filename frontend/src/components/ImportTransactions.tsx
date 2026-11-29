@@ -434,7 +434,7 @@ export default function ImportTransactions({ onImported }: { onImported?: () => 
                     </div>
                     <div className="flex flex-wrap gap-3 items-center mt-4">
                         <button
-                            className="btn-primary disabled:opacity-50"
+                            className="btn-primary"
                             disabled={busy || preview.errors > 0 || count === 0}
                             onClick={handleImport}
                         >

@@ -59,7 +59,8 @@ export default function FamilyManager() {
             <p className="text-muted mb-6 text-sm">{t('family.intro')}</p>
 
             {(error || notice) && (
-                <div className={`mb-4 p-3 rounded-lg flex justify-between items-center border ${error
+                // Said as what it is, not only by the tint's hue (light themes minors)
+                <div role={error ? 'alert' : 'status'} className={`mb-4 p-3 rounded-lg flex justify-between items-center border ${error
                     ? 'bg-danger/20 border-danger/50 text-ink'
                     : 'bg-success/20 border-success/50 text-ink'
                     }`}>

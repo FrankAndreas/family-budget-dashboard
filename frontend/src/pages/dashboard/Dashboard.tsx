@@ -202,7 +202,7 @@ export default function Dashboard() {
             {error && (
                 <div role="alert" className="mb-6 p-4 bg-danger/20 border border-danger/50 rounded-lg text-ink flex justify-between items-center">
                     <span>{error}</span>
-                    <button onClick={() => setError('')} className="text-danger hover:text-ink" aria-label={t('common.dismissError')}>✕</button>
+                    <button onClick={() => setError('')} className="text-ink" aria-label={t('common.dismissError')}>✕</button>
                 </div>
             )}
             {activeTab === 'overview' && (
