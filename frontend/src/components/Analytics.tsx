@@ -131,7 +131,8 @@ export default function Analytics() {
                             contentStyle={tooltipStyle}
                             labelStyle={{ color: chart.text }}
                         />
-                        <Legend />
+                        {/* The names in the theme's ink: the series' colours are too light for text on white */}
+                        <Legend formatter={(value) => <span style={{ color: chart.text }}>{value}</span>} />
                         <Bar dataKey="income" fill={INCOME} name={t('analytics.incomeSeries')} />
                         <Bar dataKey="expenses" fill={EXPENSE} name={t('analytics.expensesSeries')} />
                         <Bar dataKey="savings" fill={SAVINGS} name={t('analytics.savingsSeries')} />

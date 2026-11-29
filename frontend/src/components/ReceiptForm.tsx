@@ -220,7 +220,7 @@ export default function ReceiptForm({
                             <div className="flex flex-wrap gap-2 text-xs">
                                 {tags.map(tag => (
                                     <label key={tag.id} className={`px-2 py-0.5 rounded-full cursor-pointer border ${row.tag_ids.includes(tag.id)
-                                        ? 'bg-warning/20 border-warning text-warning' : 'border-line text-muted'}`}>
+                                        ? 'bg-warning/20 border-warning text-ink' : 'border-line text-muted'}`}>
                                         <input type="checkbox" className="sr-only" checked={row.tag_ids.includes(tag.id)}
                                             aria-label={t('receipt.itemTag', { n: i + 1, tag: tag.name })}
                                             onChange={() => toggleTag(i, tag.id)} />

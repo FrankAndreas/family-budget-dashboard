@@ -133,7 +133,9 @@ export default function AccountCards({
                             key={account.id}
                             onClick={() => onSelect(account.id)}
                             className={`p-4 rounded-lg cursor-pointer transition-all ${selectedAccount === account.id
-                                ? 'bg-accent/20 border-2 border-accent'
+                                // The surface stays: on a tint the card's muted text and links don't reach 4.5:1 in
+                                // the light themes; the thick accent border says which is chosen (light themes 2026-11-29)
+                                ? 'bg-surface border-2 border-accent'
                                 : 'bg-surface border border-line hover:border-line-strong'
                                 }`}
                         >

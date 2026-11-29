@@ -17,7 +17,7 @@
   "dependencies": {
     "axios": "^1.21.1",
     "date-fns": "^4.4.0",
-    "family-hub-theme": "https://github.com/FrankAndreas/family-hub/releases/download/theme-v1.0.0/family-hub-theme-1.0.0.tgz",
+    "family-hub-theme": "https://github.com/FrankAndreas/family-hub/releases/download/theme-v1.1.0/family-hub-theme-1.1.0.tgz",
     "i18next": "26.7.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.1",

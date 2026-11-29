@@ -161,7 +161,7 @@ export default function Transactions({
                     {t('transactions.title')}
                     {(account.open_points ?? 0) > 0 && (
                         <button onClick={() => setOpenOnly(!openOnly)}
-                            className={`ml-3 text-sm font-normal px-2 py-0.5 rounded-full ${openOnly ? 'bg-warning/40 text-ink' : 'bg-warning/20 text-warning'}`}>
+                            className={`ml-3 text-sm font-normal px-2 py-0.5 rounded-full ${openOnly ? 'bg-warning/40 text-ink' : 'bg-warning/20 text-ink'}`}>
                             {openOnly ? t('reconcile.showAll') : t('reconcile.openPoints', { count: account.open_points })}
                         </button>
                     )}

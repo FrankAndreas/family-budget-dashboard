@@ -165,3 +165,31 @@ def test_a_login_in_its_last_week_is_renewed_through_the_hub(client, family_hub)
     family_hub.renewing.add(ADMIN)
     hub.client.forget()
     assert client.get(f"{BASE_URL}/me", headers=headers).headers["X-Hub-Renew"] == "1"
+
+
+# The person's look (light themes design 2026-11-29)
+
+def test_theme_change_in_the_hub_is_seen_at_once(client, family_hub):
+    # A person picks another look in the hub and comes back: the login is asked anew, but the people kept here are
+    # younger than their refresh interval. Their stored theme must not win
+    from dataclasses import replace
+
+    headers = admin_headers(client)
+    assert me(client, headers).json()["theme"] == "aurora"
+    family_hub.people[ADMIN] = replace(family_hub.people[ADMIN], theme="pastel")
+    hub.client.forget()
+    assert me(client, headers).json()["theme"] == "pastel"
+
+
+def test_a_look_that_differs_during_an_outage_keeps_the_person_in(client, family_hub):
+    # The kept login (or its grace answer while the hub is down) can carry an older theme than the people kept here:
+    # during an outage that must not turn into "hub can't be reached"
+    headers = admin_headers(client)
+    assert me(client, headers).status_code == 200
+    with database.SessionLocal() as db:
+        row = db.query(models.User).filter(models.User.username == ADMIN).one()
+        row.settings = {**(row.settings or {}), "theme": "pastel"}
+        db.commit()
+    family_hub.down = True
+    response = me(client, headers)
+    assert response.status_code == 200 and response.json()["theme"] == "pastel"

@@ -42,19 +42,19 @@ export default function BookingRow({
                     <p className="font-semibold break-words">
                         {transaction.description || t('transactions.noDescription')}
                         {memberName && (
-                            <span className={`${badge} bg-accent-3/20 text-accent-3`}>
+                            <span className={`${badge} bg-accent-3/20 text-ink`}>
                                 {t('transactions.forBadge', { name: memberName })}
                             </span>
                         )}
-                        {assetName && <span className={`${badge} bg-warning/20 text-warning`}>{assetName}</span>}
+                        {assetName && <span className={`${badge} bg-warning/20 text-ink`}>{assetName}</span>}
                         {look.isExpense(transaction.category_id) && transaction.amount > 0 && (
-                            <span className={`${badge} bg-success/20 text-success`}>{t('transactions.refundBadge')}</span>
+                            <span className={`${badge} bg-success/20 text-ink`}>{t('transactions.refundBadge')}</span>
                         )}
                         {(transaction.split_id || transaction.split_shares) && (
-                            <span className={`${badge} bg-accent/20 text-accent`}>{t('transactions.sharedBadge')}</span>
+                            <span className={`${badge} bg-accent/20 text-ink`}>{t('transactions.sharedBadge')}</span>
                         )}
                         {badges(transaction, t).map(b => (
-                            <span key={b.text} className={`${badge} ${b.warn ? 'bg-warning/20 text-warning' : 'bg-pressed text-ink'}`}>
+                            <span key={b.text} className={`${badge} ${b.warn ? 'bg-warning/20 text-ink' : 'bg-pressed text-ink'}`}>
                                 {b.text}
                             </span>
                         ))}
@@ -113,10 +113,10 @@ export default function BookingRow({
                             <span className="flex-1 min-w-32">{item.name}</span>
                             <span className="text-muted">{look.categoryName(item.category_id)}</span>
                             {item.tag_ids.map(id => (
-                                <span key={id} className="text-xs px-2 py-0.5 rounded-full bg-warning/20 text-warning">{look.tagLabel(id)}</span>
+                                <span key={id} className="text-xs px-2 py-0.5 rounded-full bg-warning/20 text-ink">{look.tagLabel(id)}</span>
                             ))}
                             {look.personName(item.person_id) && (
-                                <span className="text-xs px-2 py-0.5 rounded-full bg-accent-3/20 text-accent-3">{look.personName(item.person_id)}</span>
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-accent-3/20 text-ink">{look.personName(item.person_id)}</span>
                             )}
                             <span className="w-24 text-right">{money(item.amount)}</span>
                         </div>

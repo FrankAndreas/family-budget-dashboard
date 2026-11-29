@@ -165,7 +165,7 @@ export default function YearlyBills() {
                                     <p className="font-semibold">
                                         {bill.name}
                                         {bill.due_soon && (
-                                            <span className="ml-2 text-xs font-normal px-2 py-0.5 rounded-full bg-warning/20 text-warning">{t('bills.dueSoon')}</span>
+                                            <span className="ml-2 text-xs font-normal px-2 py-0.5 rounded-full bg-warning/20 text-ink">{t('bills.dueSoon')}</span>
                                         )}
                                     </p>
                                     <p className="text-sm text-muted">

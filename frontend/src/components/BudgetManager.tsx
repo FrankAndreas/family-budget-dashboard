@@ -159,7 +159,7 @@ export default function BudgetManager() {
             )}
 
             {error && (
-                <div role="alert" className="mb-4 p-3 bg-danger/20 border border-danger/50 rounded-lg text-danger flex justify-between items-center">
+                <div role="alert" className="mb-4 p-3 bg-danger/20 border border-danger/50 rounded-lg text-ink flex justify-between items-center">
                     <span>{error}</span>
                     <button onClick={() => setError('')} className="text-danger hover:text-ink" aria-label={t('common.dismissError')}>✕</button>
                 </div>
@@ -283,12 +283,12 @@ export default function BudgetManager() {
                             </div>
 
                             {budget.percentage >= 100 && (
-                                <div className="mt-2 p-2 bg-danger/20 border border-danger/50 rounded text-danger text-sm">
+                                <div className="mt-2 p-2 bg-danger/20 border border-danger/50 rounded text-ink text-sm">
                                     {t('budgets.exceeded', { amount: money(budget.spent - budget.limit) })}
                                 </div>
                             )}
                             {budget.percentage >= 80 && budget.percentage < 100 && (
-                                <div className="mt-2 p-2 bg-warning/20 border border-warning/50 rounded text-warning text-sm">
+                                <div className="mt-2 p-2 bg-warning/20 border border-warning/50 rounded text-ink text-sm">
                                     {t('budgets.warning', { percent: budget.percentage.toFixed(1) })}
                                 </div>
                             )}
