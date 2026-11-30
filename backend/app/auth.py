@@ -15,8 +15,9 @@ from . import database, hub, hub_people, i18n, messages, models, privacy
 
 logger = logging.getLogger(__name__)
 
-# The login theme a people refresh was last forced for, per hub person (see the current user)
-_forced_for: dict[int, str] = {}
+# The login theme a people refresh was last forced for, per person and login: one person's logins
+# on several devices can carry different looks and mustn't take turns forcing (family-sized, so never pruned)
+_forced_for: dict[tuple[int, str], str] = {}
 
 COOKIE = "hub_session"
 # With the cookie, a change must carry this header: another site can make the browser send the cookie (sibling apps
@@ -67,6 +68,7 @@ def _resolve(request: Request, db: Session) -> tuple[models.User, hub.HubPerson,
             raise _not_logged_in()
         if not session.access:
             raise messages.CodedError(status.HTTP_403_FORBIDDEN, "no_access")
+        forced_key = (person.id, hub.client._key(hub.Login(token)))
         hub_people.refresh(db, token)
         user = _active(db, person.id)
         if user is None:
@@ -77,7 +79,7 @@ def _resolve(request: Request, db: Session) -> tuple[models.User, hub.HubPerson,
             # Another request of theirs was refreshing at the same moment: wait for it, then look again
             hub_people.wait_for_running(hub.TIMEOUT_SECONDS)
             user = _active(db, person.id)
-        elif user.theme != person.theme and _forced_for.get(person.id) != person.theme:
+        elif user.theme != person.theme and _forced_for.get(forced_key) != person.theme:
             # The look picked in the hub a moment ago (light themes design 2026-11-29). The kept login can also be
             # older than the people: during an outage the person kept here still answers. Once per person and login
             # theme: when the login is the older one, another refresh can't settle it (light themes minors)
@@ -87,7 +89,7 @@ def _resolve(request: Request, db: Session) -> tuple[models.User, hub.HubPerson,
             except hub.HubUnavailable:
                 pass
             if ran:
-                _forced_for[person.id] = person.theme
+                _forced_for[forced_key] = person.theme
             else:
                 # Skipped, another refresh is running and may have fetched before the change: wait, and force again
                 # at the next request
@@ -95,7 +97,7 @@ def _resolve(request: Request, db: Session) -> tuple[models.User, hub.HubPerson,
             db.refresh(user)
         elif user.theme == person.theme:
             # Settled: a look set back to an earlier one must be forced anew
-            _forced_for.pop(person.id, None)
+            _forced_for.pop(forced_key, None)
     except hub.HubUnavailable as error:
         logger.warning("The family hub can't be reached (%s)", error)
         raise messages.CodedError(status.HTTP_503_SERVICE_UNAVAILABLE, "hub_unavailable") from None
