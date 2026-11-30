@@ -125,7 +125,9 @@ test('a photo is removed on the scan screen', async ({ page, request }) => {
     await page.getByRole('button', { name: '📷 Scan receipts' }).first().click();
     await page.getByLabel('Read with AI').uncheck();
     const camera = page.getByLabel('Receipt photo');
+    // One after the other: uploads at the same time can be stamped in either order, and the list below goes by time
     await camera.setInputFiles(PHOTOS[0]);
+    await expect(page.getByText('✓ in the inbox')).toHaveCount(1);
     await camera.setInputFiles(PHOTOS[1]);
     await expect(page.getByText('✓ in the inbox')).toHaveCount(2);
     type Photo = { id: string; person_name: string };
