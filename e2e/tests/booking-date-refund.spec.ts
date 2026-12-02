@@ -9,16 +9,17 @@ test('booking date and refund in the form', async ({ page, request }) => {
     const errors = await login(page, parent);
     const categories = await call(request, parent, 'GET', '/categories');
     const clothing = categories.find((c: { name: string }) => c.name === 'Clothing').id;
-    // Two days ago, in local time: the form's own date field
+    // An earlier day of this month, in local time (the form's own date field): two days ago, but never in the month
+    // before, which 'spent this month' below would not count (failed on 1 and 2 December); on the 1st it is today
     const day = new Date();
-    day.setDate(day.getDate() - 2);
-    const twoDaysAgo = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+    day.setDate(Math.max(1, day.getDate() - 2));
+    const earlierDay = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
 
     // An expense two days ago
     await page.getByRole('button', { name: '+ Add Transaction' }).click();
     await page.getByPlaceholder('Amount (income or expense is set by the category)').fill('200');
     await page.getByPlaceholder('Description').fill('Jacke');
-    await page.getByLabel('Date').fill(twoDaysAgo);
+    await page.getByLabel('Date').fill(earlierDay);
     await page.locator('form select').first().selectOption(clothing);
     await page.getByRole('button', { name: 'Add Transaction', exact: true }).click();
     await expect(page.getByText('Jacke')).toBeVisible();
@@ -42,7 +43,7 @@ test('booking date and refund in the form', async ({ page, request }) => {
     // Editing keeps it a refund and can move the day
     await row.getByRole('button', { name: 'Edit transaction' }).click();
     await expect(page.getByLabel(/Money back \(refund\)/)).toBeChecked();
-    await page.getByLabel('Date').fill(twoDaysAgo);
+    await page.getByLabel('Date').fill(earlierDay);
     await page.getByRole('button', { name: 'Save Changes' }).click();
     await expect(row).toContainText('+ CHF 80.00');
     // The save may still be on its way: wait for the booking to have its new day
