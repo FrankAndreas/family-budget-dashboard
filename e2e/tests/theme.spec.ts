@@ -107,3 +107,18 @@ test('the chart tooltip is readable in the light themes', async ({ page, request
     });
     expect(color).toBe(ink);
 });
+
+// The phone's browser bar takes the theme's page colour, after the login and from the first paint of the next load
+test("the phone's browser bar has the theme's colour", async ({ page, request }) => {
+    await page.route('**/api/v1/me', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), theme: 'pastel' } });
+    });
+    const errors = await login(page, await newParent(request));
+    const bar = page.locator('meta[name="theme-color"]');
+    await expect(bar).toHaveAttribute('content', '#fbf7f1');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'pastel');
+    await expect(bar).toHaveAttribute('content', '#fbf7f1');
+    expect(errors).toEqual([]);
+});
