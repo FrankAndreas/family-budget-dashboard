@@ -33,6 +33,8 @@ interface Props {
     people: FamilyUser[];
     splits: Split[];
     assets: Asset[];
+    // A booking to show opened and in view, as soon as the list has it (a link from the inventory)
+    openBookingId?: string | null;
     // A transaction was added, changed or deleted
     onChanged: () => void;
     onError: (message: string) => void;
@@ -41,7 +43,7 @@ interface Props {
 // The selected account's bookings: the forms to add or change one, open points, finding, and the list by month
 export default function Transactions({
     account, transactions, categories, canEdit, ownerName, isParentAccount, isParent, children, people, splits, assets,
-    onChanged, onError
+    openBookingId, onChanged, onError
 }: Props) {
     const { t } = useTranslation();
     const aiEnabled = useReceiptReading();
@@ -92,6 +94,19 @@ export default function Transactions({
     const view = [account.id, searched, categoryFilter, openOnly].join('|');
     const [paging, setPaging] = useState({ view, limit: PAGE });
     const limit = paging.view === view ? paging.limit : PAGE;
+    // The booking a link asks for, once the list has it: opened, and drawn even if it is further down the list
+    const [openedFor, setOpenedFor] = useState<string | null>(null);
+    if (openBookingId && openedFor !== openBookingId) {
+        const at = found.findIndex(b => b.id === openBookingId);
+        if (at >= 0) {
+            setOpenedFor(openBookingId);
+            setExpanded(current => new Set(current).add(openBookingId));
+            if (at >= limit) setPaging({ view, limit: at + 1 });
+        }
+    }
+    useEffect(() => {
+        if (openedFor) document.getElementById(`booking-${openedFor}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, [openedFor]);
     let left = limit;
     const months = byMonth(found, look.isTransfer)
         .map(month => {

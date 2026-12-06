@@ -365,6 +365,13 @@ const en: Messages = {
         saveFailed: 'Failed to save the bill',
         deleteFailed: 'Failed to delete the bill',
     },
+    inventory: {
+        add: '📦 Add to inventory',
+        view: 'View in inventory ({{n}})',
+        open: 'Inventory',
+        bookingNotFound: 'Booking not found',
+        assetNotFound: 'Investment not found',
+    },
     investments: {
         emptyHint: 'Things that last and cost to keep (a car, a bike, appliances): their price is spread over their lifespan, so you see what to set aside each month.',
         title: 'Investments',
