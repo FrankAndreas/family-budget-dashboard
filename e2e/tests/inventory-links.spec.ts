@@ -42,6 +42,33 @@ test('deep link opens the investments tab at the card', async ({ page, request }
     expect(errors).toEqual([]);
 });
 
+// Every purchase can be expanded, also a plain one (the inventory button is in its details)
+test('a plain expense can be expanded, and a deep link opens it', async ({ page, request }) => {
+    const parent = await newParent(request);
+    const account = await call(request, parent, 'POST', '/accounts', { name: 'Konto', type: 'BANK' });
+    const categories = await call(request, parent, 'GET', '/categories');
+    const groceries = categories.find((c: { name: string }) => c.name === 'Groceries').id;
+    const book = (description: string, date: string) => call(request, parent, 'POST', '/transactions',
+        { account_id: account.id, date, description, amount: 12, category_id: groceries });
+    await book('Kiosk Nord', '2026-09-02T12:00:00Z');
+    const other = await book('Kiosk Süd', '2026-09-01T12:00:00Z');
+
+    const errors = await login(page, parent);
+    const more = (name: string) => page.locator('div', { hasText: name }).getByRole('button', { name: 'details' }).last();
+    await expect(page.getByText('Kiosk Nord')).toBeVisible();
+    const toggle = more('Kiosk Nord');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // No INVENTORY_URL: nothing in the details
+    await expect(page.getByRole('link', { name: /inventar|inventory/i })).toHaveCount(0);
+
+    await page.goto(`/?booking=${other.id}`);
+    await expect(page.getByText('Kiosk Süd')).toBeVisible();
+    await expect(more('Kiosk Süd')).toHaveAttribute('aria-expanded', 'true');
+    expect(errors).toEqual([]);
+});
+
 test('deep link to a missing booking', async ({ page, request }) => {
     const parent = await newParent(request);
     const errors = await login(page, parent);

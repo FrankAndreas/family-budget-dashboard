@@ -35,6 +35,8 @@ interface Props {
     assets: Asset[];
     // A booking to show opened and in view, as soon as the list has it (a link from the inventory)
     openBookingId?: string | null;
+    // It has been opened and scrolled to: the link is used up
+    onBookingOpened?: () => void;
     // A transaction was added, changed or deleted
     onChanged: () => void;
     onError: (message: string) => void;
@@ -43,7 +45,7 @@ interface Props {
 // The selected account's bookings: the forms to add or change one, open points, finding, and the list by month
 export default function Transactions({
     account, transactions, categories, canEdit, ownerName, isParentAccount, isParent, children, people, splits, assets,
-    openBookingId, onChanged, onError
+    openBookingId, onBookingOpened, onChanged, onError
 }: Props) {
     const { t } = useTranslation();
     const aiEnabled = useReceiptReading();
@@ -105,8 +107,10 @@ export default function Transactions({
         }
     }
     useEffect(() => {
-        if (openedFor) document.getElementById(`booking-${openedFor}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }, [openedFor]);
+        if (!openedFor) return;
+        document.getElementById(`booking-${openedFor}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        onBookingOpened?.();
+    }, [openedFor]); // eslint-disable-line react-hooks/exhaustive-deps
     let left = limit;
     const months = byMonth(found, look.isTransfer)
         .map(month => {
