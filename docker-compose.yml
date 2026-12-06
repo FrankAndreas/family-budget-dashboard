@@ -24,6 +24,11 @@ services:
       - HUB_URL=${HUB_URL:-}
       - HUB_PUBLIC_URL=${HUB_PUBLIC_URL:-}
       - HUB_APP_KEY=${HUB_APP_KEY:-budget}
+      # The household inventory (family-inventory), optional: how the backend reaches it (e.g.
+      # http://<NAS_IP>:8089) and the browser's address of it (https://inventar.local.<domain>).
+      # Either empty: no inventory button
+      - INVENTORY_URL=${INVENTORY_URL:-}
+      - INVENTORY_PUBLIC_URL=${INVENTORY_PUBLIC_URL:-}
       # de or en: language of people who haven't picked one, and of a new
       # database's default categories
       - DEFAULT_LANGUAGE=${DEFAULT_LANGUAGE:-de}

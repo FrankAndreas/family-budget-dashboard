@@ -1,13 +1,17 @@
 """What the household inventory may read from the budget: one booking or investment, in integer cents, with people
 named by their hub id (the inventory knows the hub, not this app's own ids)."""
 
+import logging
+import urllib.parse
 from datetime import date, datetime, timezone
 from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from . import assets, attachments, crud, messages, models
+from . import assets, attachments, crud, inventory_client, messages, models, privacy
 from .reconcile import ZURICH
+
+logger = logging.getLogger(__name__)
 
 
 def hub_id_of(db: Session, user_id: Optional[str]) -> Optional[int]:
@@ -53,11 +57,7 @@ def transaction_view(db: Session, user: models.User, transaction_id: str) -> dic
 
 def asset_view(db: Session, user: models.User, asset_id: str) -> dict:
     asset = assets.get_asset(db, user, asset_id)
-    purchase = (
-        db.query(models.Transaction)
-        .filter(models.Transaction.asset_id == asset.id, models.Transaction.asset_purchase.is_(True))
-        .first()
-    )
+    purchase = purchase_transaction(db, asset.id)
     return {
         "id": asset.id,
         "name": asset.name,
@@ -66,4 +66,54 @@ def asset_view(db: Session, user: models.User, asset_id: str) -> dict:
         "owner_hub_id": hub_id_of(db, asset.owner_id),
         "common": asset.split_id is not None,
         "purchase_transaction_id": purchase.id if purchase else None,
+    }
+
+
+def purchase_transaction(db: Session, asset_id: str) -> Optional[models.Transaction]:
+    return (
+        db.query(models.Transaction)
+        .filter(models.Transaction.asset_id == asset_id, models.Transaction.asset_purchase.is_(True))
+        .first()
+    )
+
+
+def links(db: Session, user: models.User, token: str, transaction_id: Optional[str], asset_id: Optional[str]) -> dict:
+    """The things the inventory made of a booking or an investment (one of the two ids). A purchase booking and its
+    investment ask for each other, so one purchase counts once. The budget's own access check comes first; the
+    inventory is not asked for what this person may not see, and never makes this an error."""
+    if transaction_id is not None:
+        transaction = crud.get_transaction(db, transaction_id)
+        if not transaction or not attachments.can_access(db, user, transaction, write=False):
+            raise messages.api_error(404, "transaction_not_found")
+        param, own_id = "budget_transaction", transaction.id
+        ask_transaction = transaction.id
+        ask_asset = transaction.asset_id if transaction.asset_purchase else None
+    elif asset_id is not None:
+        privacy.parents_only("common_parents_only")(user)
+        asset = assets.get_asset(db, user, asset_id)
+        purchase = purchase_transaction(db, asset.id)
+        param, own_id = "budget_asset", asset.id
+        ask_transaction, ask_asset = (purchase.id if purchase else None), asset.id
+    else:
+        raise ValueError("a booking or an investment")
+    off: dict = {"configured": False, "reachable": False, "new_url": None, "list_url": None, "visible": [], "hidden": 0}
+    if not inventory_client.client.configured():
+        return off
+    base = inventory_client.client.public_url()
+    quoted = urllib.parse.quote(own_id, safe="")
+    new_url = f"{base}/neu?{param}={quoted}"
+    try:
+        answer = inventory_client.client.links(token, ask_transaction, ask_asset)
+    except inventory_client.InventoryUnavailable as error:
+        logger.warning("The inventory could not be asked for links: %s", error)
+        return {**off, "configured": True, "new_url": new_url}
+    return {
+        "configured": True,
+        "reachable": True,
+        "new_url": new_url,
+        "list_url": f"{base}/sachen?{param}={quoted}",
+        "visible": [
+            {**thing, "url": f"{base}/sachen/{urllib.parse.quote(thing['id'], safe='')}"} for thing in answer["visible"]
+        ],
+        "hidden": answer["hidden"],
     }

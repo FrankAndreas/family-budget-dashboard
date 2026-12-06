@@ -81,6 +81,19 @@ under **Removed in the family hub**, where a parent deletes their data;
 `data/` holds everything worth keeping: the database `budget.db` and the stored receipts in
 `data/attachments/`. Back up the whole folder: the update script's database backup does not include the receipts.
 
+### Linking to the household inventory (optional)
+
+With the household inventory (FrankAndreas/family-inventory) running, a booking or an investment can show the things it
+became, and offer to add one. Two settings, in `.env` and in the backend's `environment:` (as in `docker-compose.yml`):
+
+- `INVENTORY_URL`: how this backend reaches the inventory, e.g. `http://<NAS_IP>:8089` (it is asked with the person's
+  own family login, from the backend, at home only).
+- `INVENTORY_PUBLIC_URL`: the browser's address of the inventory, e.g. `https://inventar.local.<domain>`, for the
+  links.
+
+Either one empty means no connection and no button. If the inventory is down, the booking still works; the button
+just offers to add a thing.
+
 ### HTTPS at home (recommended)
 
 The family hub's login only reaches the app at `https://budget.local.<domain>` (its cookie is for `local.<domain>`

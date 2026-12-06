@@ -323,6 +323,21 @@ class InventoryAsset(BaseModel):
     purchase_transaction_id: Optional[str] = None
 
 
+class InventoryThing(BaseModel):
+    id: str
+    name: str
+    url: str
+
+
+class InventoryLinks(BaseModel):
+    configured: bool
+    reachable: bool
+    new_url: Optional[str] = None
+    list_url: Optional[str] = None
+    visible: list[InventoryThing] = []
+    hidden: int = 0
+
+
 # Budget Schemas
 class BudgetBase(BaseModel):
     # A budget is for a category or for a tag (issue #56): exactly one of the two
