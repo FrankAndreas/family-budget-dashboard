@@ -1,7 +1,8 @@
 import { useAuth } from '../../AuthContext';
 import { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import api, { errorMessage, fetchAllTransactions } from '../../api';
+import api, { errorMessage, errorStatus, fetchAllTransactions } from '../../api';
+import { clearDeepLink, fetchTransaction, readDeepLink } from '../../inventory';
 import BudgetManager from '../../components/BudgetManager';
 import Analytics from '../../components/Analytics';
 import DataManager from '../../components/DataManager';
@@ -56,6 +57,45 @@ export default function Dashboard() {
     const [dataVersion, setDataVersion] = useState(0);
     const refresh = () => setDataVersion(v => v + 1);
     const aiEnabled = useReceiptReading();
+
+    // A link from the household inventory (/?booking=<id> or /?asset=<id>): read once, then taken off the address
+    const [deepLink] = useState(readDeepLink);
+    const [openBookingId, setOpenBookingId] = useState<string | null>(null);
+    const [focusAssetId, setFocusAssetId] = useState<string | null>(null);
+    const isParentUser = user?.role === 'PARENT';
+    const followed = useRef(false);
+    useEffect(() => {
+        if (followed.current) return;
+        followed.current = true;
+        clearDeepLink();
+        const { booking, asset } = deepLink;
+        if (booking) {
+            fetchTransaction<Transaction & { account_id: string }>(booking)
+                .then(found => {
+                    setActiveTab('overview');
+                    setSelectedAccount(found.account_id);
+                    setOpenBookingId(found.id);
+                })
+                .catch(error => setError(errorStatus(error) === 404
+                    ? t('inventory.bookingNotFound') : errorMessage(error, t('dashboard.loadTransactionsFailed'))));
+        } else if (asset) {
+            // Only parents have investments; the same answer as for one that isn't there
+            const notFound = () => setError(t('inventory.assetNotFound'));
+            if (!isParentUser) {
+                notFound();
+                return;
+            }
+            api.get(`/api/v1/assets/${encodeURIComponent(asset)}`)
+                .then(() => {
+                    setActiveTab('investments');
+                    setFocusAssetId(asset);
+                })
+                .catch(error => {
+                    const status = errorStatus(error);
+                    setError(status === 404 || status === 403 ? t('inventory.assetNotFound') : errorMessage(error, t('investments.loadFailed')));
+                });
+        }
+    }, [deepLink, isParentUser, t]);
 
     useEffect(() => {
         api.get('/api/v1/categories')
@@ -262,6 +302,7 @@ export default function Dashboard() {
                             people={users.filter(u => u.is_active !== false)}
                             splits={splits}
                             assets={assets}
+                            openBookingId={openBookingId}
                             onChanged={refresh}
                             onError={setError}
                         />
@@ -271,7 +312,7 @@ export default function Dashboard() {
 
             {activeTab === 'budgets' && <BudgetManager />}
             {activeTab === 'common' && <CommonBudget />}
-            {activeTab === 'investments' && <Investments />}
+            {activeTab === 'investments' && <Investments focusId={focusAssetId} />}
             {activeTab === 'bills' && <YearlyBills />}
             {activeTab === 'wishes' && <Wishes />}
             {activeTab === 'analytics' && <Analytics />}

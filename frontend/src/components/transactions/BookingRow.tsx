@@ -3,6 +3,7 @@ import type { BankRow, Transaction } from '../../accounts';
 import { money } from '../../finance';
 import { formatDate } from '../../format';
 import { openAttachment } from '../../receipts';
+import InventoryButton from '../InventoryButton';
 import { badges, rowCategory, type Lookups } from './bookingList';
 
 export interface RowAction { key: string; icon: string; name: string; label: string; danger?: boolean; run: () => void }
@@ -36,7 +37,7 @@ export default function BookingRow({
     const assetName = look.assetName(transaction.asset_id);
     const category = rowCategory(transaction, look, t);
     return (
-        <div className="px-3 py-2 sm:p-3 bg-surface rounded-lg">
+        <div id={`booking-${transaction.id}`} className="px-3 py-2 sm:p-3 bg-surface rounded-lg">
             <div className="flex justify-between items-center gap-2">
                 <div className="min-w-0 flex-1">
                     <p className="font-semibold break-words">
@@ -137,6 +138,10 @@ export default function BookingRow({
                             )}
                         </div>
                     ))}
+                    {/* What it became in the household inventory: for purchases, not refunds, transfers or income */}
+                    {look.isExpense(transaction.category_id) && transaction.amount <= 0 && (
+                        <InventoryButton kind="transaction" id={transaction.id} />
+                    )}
                     {canEdit && transaction.state && (
                         <div className="flex flex-wrap items-center gap-3 pt-1">
                             {unlinked.length > 0 && (

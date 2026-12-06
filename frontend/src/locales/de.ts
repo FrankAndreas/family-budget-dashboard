@@ -363,6 +363,13 @@ const de = {
         saveFailed: 'Rechnung konnte nicht gespeichert werden',
         deleteFailed: 'Rechnung konnte nicht gelöscht werden',
     },
+    inventory: {
+        add: '📦 Ins Inventar',
+        view: 'Im Inventar ansehen ({{n}})',
+        open: 'Inventar',
+        bookingNotFound: 'Buchung nicht gefunden',
+        assetNotFound: 'Investition nicht gefunden',
+    },
     investments: {
         emptyHint: 'Dinge, die halten und Unterhalt kosten (Auto, Velo, Geräte): Ihr Preis wird über die Lebensdauer verteilt, so siehst du, was du jeden Monat zurücklegen solltest.',
         title: 'Anschaffungen',

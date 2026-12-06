@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { leaseEndsSoon, money, type Asset, type AssetExpense as Expense } from '../finance';
 import { formatDate, localDay } from '../format';
 import { openAttachment } from '../receipts';
+import InventoryButton from './InventoryButton';
 
 interface Props {
     asset: Asset;
@@ -28,7 +29,7 @@ export default function AssetCard({ asset, owner, alsoIn, canChange, expenses, o
     const today = localDay();
 
     return (
-        <div className="p-4 rounded-lg bg-surface border border-line">
+        <div id={`asset-${asset.id}`} className="p-4 rounded-lg bg-surface border border-line">
             <div className="flex justify-between gap-2">
                 <h3 className="font-semibold text-lg">{asset.name}</h3>
                 {asset.planned && (
@@ -85,6 +86,7 @@ export default function AssetCard({ asset, owner, alsoIn, canChange, expenses, o
                 <button onClick={onToggleCosts} className="text-muted hover:text-ink">
                     {expenses ? t('investments.hideCosts') : t('investments.costs')}
                 </button>
+                {!asset.planned && <InventoryButton kind="asset" id={asset.id} />}
                 {canChange && (<>
                     {asset.archived_on ? (
                         <button onClick={onRestore} className="text-muted hover:text-ink"

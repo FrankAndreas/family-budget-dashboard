@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import api, { errorMessage } from '../api';
 import { useAuth } from '../AuthContext';
@@ -37,7 +37,7 @@ const emptyForm = (userId: string) => ({
 
 // Big purchases (TV, fridge, car, bike): age, when to replace them, what to set aside, and what they cost so far;
 // grouped by tag, with what each group costs together
-export default function Investments() {
+export default function Investments({ focusId }: { focusId?: string | null }) {
     const { t } = useTranslation();
     const { user } = useAuth();
     const { users, shares } = useFamily();
@@ -50,6 +50,17 @@ export default function Investments() {
     const [expenses, setExpenses] = useState<Expense[]>([]);
     const [error, setError] = useState('');
     const formRef = useScrollIntoView<HTMLFormElement>(form?.id);
+
+    // Coming from a link (the inventory): its card is opened out of a folded group and brought into view, once
+    const focused = useRef<string | null>(null);
+    useEffect(() => {
+        if (!focusId || focused.current === focusId) return;
+        const card = document.getElementById(`asset-${focusId}`);
+        if (!card) return;
+        focused.current = focusId;
+        for (let fold = card.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true;
+        card.scrollIntoView({ block: 'center' });
+    });
 
     const ownerLabel = (asset: Asset) => {
         if (asset.split_id) {
