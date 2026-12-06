@@ -36,6 +36,8 @@ export default function BookingRow({
     const memberName = look.memberName(transaction.member_id);
     const assetName = look.assetName(transaction.asset_id);
     const category = rowCategory(transaction, look, t);
+    // Purchases (not refunds) have the inventory link in their details
+    const inInventory = look.isExpense(transaction.category_id) && transaction.amount <= 0;
     return (
         <div id={`booking-${transaction.id}`} className="px-3 py-2 sm:p-3 bg-surface rounded-lg">
             <div className="flex justify-between items-center gap-2">
@@ -88,8 +90,8 @@ export default function BookingRow({
             <p className="text-sm text-muted -mt-1">
                 {formatDate(transaction.date)}
                 {category && <span className="ml-2">· {category}</span>}
-                {(transaction.items?.length || transaction.attachments?.length || transaction.bank_rows?.length || transaction.state) ? (
-                    <button onClick={onToggleExpanded} className="ml-3 text-accent hover:underline">
+                {(transaction.items?.length || transaction.attachments?.length || transaction.bank_rows?.length || transaction.state || inInventory) ? (
+                    <button onClick={onToggleExpanded} aria-expanded={expanded} className="ml-3 text-accent hover:underline">
                         {transaction.items?.length ? t('receipt.items', { count: transaction.items.length }) : ''}
                         {transaction.attachments?.length ? ` ${t('receipt.attachmentsCount', { count: transaction.attachments.length })}` : ''}
                         {transaction.bank_rows?.length ? ` ${t('reconcile.bankLines', { count: transaction.bank_rows.length })}` : ''}
@@ -108,7 +110,7 @@ export default function BookingRow({
                 </div>
             )}
             {expanded && (
-                <div className="mt-2 pt-2 border-t border-line text-sm space-y-1">
+                <div className="mt-2 pt-2 border-t border-line text-sm space-y-1 empty:hidden">
                     {transaction.items?.map(item => (
                         <div key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                             <span className="flex-1 min-w-32">{item.name}</span>
@@ -139,9 +141,7 @@ export default function BookingRow({
                         </div>
                     ))}
                     {/* What it became in the household inventory: for purchases, not refunds, transfers or income */}
-                    {look.isExpense(transaction.category_id) && transaction.amount <= 0 && (
-                        <InventoryButton kind="transaction" id={transaction.id} />
-                    )}
+                    {inInventory && <InventoryButton kind="transaction" id={transaction.id} />}
                     {canEdit && transaction.state && (
                         <div className="flex flex-wrap items-center gap-3 pt-1">
                             {unlinked.length > 0 && (

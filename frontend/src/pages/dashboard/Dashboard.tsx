@@ -76,7 +76,7 @@ export default function Dashboard() {
                     setSelectedAccount(found.account_id);
                     setOpenBookingId(found.id);
                 })
-                .catch(error => setError(errorStatus(error) === 404
+                .catch(error => setError([403, 404].includes(errorStatus(error) ?? 0)
                     ? t('inventory.bookingNotFound') : errorMessage(error, t('dashboard.loadTransactionsFailed'))));
         } else if (asset) {
             // Only parents have investments; the same answer as for one that isn't there
@@ -303,6 +303,7 @@ export default function Dashboard() {
                             splits={splits}
                             assets={assets}
                             openBookingId={openBookingId}
+                            onBookingOpened={() => setOpenBookingId(null)}
                             onChanged={refresh}
                             onError={setError}
                         />
