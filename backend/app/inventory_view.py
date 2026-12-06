@@ -73,6 +73,8 @@ def purchase_transaction(db: Session, asset_id: str) -> Optional[models.Transact
     return (
         db.query(models.Transaction)
         .filter(models.Transaction.asset_id == asset_id, models.Transaction.asset_purchase.is_(True))
+        # Preview and create must pick the same booking when there are several
+        .order_by(models.Transaction.date, models.Transaction.id)
         .first()
     )
 
@@ -102,6 +104,12 @@ def links(db: Session, user: models.User, token: str, transaction_id: Optional[s
     base = inventory_client.client.public_url()
     quoted = urllib.parse.quote(own_id, safe="")
     new_url = f"{base}/neu?{param}={quoted}"
+    # A purchase known under both ids is found under either in the list, as the count does
+    list_query = "&".join(
+        f"{name}={urllib.parse.quote(value, safe='')}"
+        for name, value in (("budget_transaction", ask_transaction), ("budget_asset", ask_asset))
+        if value
+    )
     try:
         answer = inventory_client.client.links(token, ask_transaction, ask_asset)
     except inventory_client.InventoryUnavailable as error:
@@ -111,7 +119,7 @@ def links(db: Session, user: models.User, token: str, transaction_id: Optional[s
         "configured": True,
         "reachable": True,
         "new_url": new_url,
-        "list_url": f"{base}/sachen?{param}={quoted}",
+        "list_url": f"{base}/sachen?{list_query}",
         "visible": [
             {**thing, "url": f"{base}/sachen/{urllib.parse.quote(thing['id'], safe='')}"} for thing in answer["visible"]
         ],

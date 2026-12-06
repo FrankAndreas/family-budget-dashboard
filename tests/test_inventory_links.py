@@ -65,9 +65,12 @@ def test_purchase_booking_sends_both_ids(client, inventory):
     body = client.get(LINKS, params={"transaction": purchase["id"]}, headers=mum).json()
     assert inventory.calls[0][2] == {"transaction": purchase["id"], "asset": asset["id"]}
     assert body["new_url"].endswith(f"/neu?budget_transaction={purchase['id']}")
+    # The list finds the purchase under either id, as the count does
+    assert body["list_url"] == f"{PUBLIC}/sachen?budget_transaction={purchase['id']}&budget_asset={asset['id']}"
     # From the investment's side: the same two ids
-    client.get(LINKS, params={"asset": asset["id"]}, headers=mum)
+    from_asset = client.get(LINKS, params={"asset": asset["id"]}, headers=mum).json()
     assert inventory.calls[1][2] == {"transaction": purchase["id"], "asset": asset["id"]}
+    assert from_asset["list_url"] == body["list_url"]
 
 
 def test_asset_without_purchase_booking(client, inventory):
@@ -130,3 +133,48 @@ def test_one_id_is_needed(client, inventory):
     assert client.get(LINKS, headers=mum).status_code == 422
     assert client.get(LINKS, params={"transaction": "a", "asset": "b"}, headers=mum).status_code == 422
     assert inventory.calls == []
+
+
+def test_purchase_booking_picked_by_date_then_id(client, inventory):
+    """Two purchase bookings of one asset: preview and create must agree, so the oldest one wins."""
+    from datetime import datetime
+
+    from app import database, inventory_view, models
+
+    mum = register(client, "mum")
+    asset = make_asset(client, mum)
+    later = booking(client, mum, asset_id=asset["id"], asset_purchase=True)
+    earlier = booking(client, mum, asset_id=asset["id"], asset_purchase=True)
+    with database.SessionLocal() as db:
+        for row, day in ((later, 20), (earlier, 3)):
+            db.get(models.Transaction, row["id"]).date = datetime(2026, 7, day, 12)
+        db.commit()
+        assert inventory_view.purchase_transaction(db, asset["id"]).id == earlier["id"]
+
+
+def test_client_does_not_follow_redirects(monkeypatch):
+    """A 3xx is an unavailable inventory, and the token is not sent on to the redirect's target."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.path.split("?")[0], self.headers.get("Authorization")))
+            self.send_response(302)
+            self.send_header("Location", "/elsewhere")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("INVENTORY_URL", f"http://127.0.0.1:{server.server_port}")
+    try:
+        with pytest.raises(inventory_client.InventoryUnavailable):
+            inventory_client.InventoryClient().links("tok-secret", "t1", None)
+    finally:
+        server.shutdown()
+    assert seen == [("/api/budget-links", "Bearer tok-secret")]
