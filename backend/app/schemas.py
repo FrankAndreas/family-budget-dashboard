@@ -287,6 +287,42 @@ class Transaction(TransactionBase):
         from_attributes = True
 
 
+# What the household inventory reads (integer cents, people by hub id)
+class InventoryItem(BaseModel):
+    id: str
+    name: str
+    amount_cents: int
+    person_hub_id: Optional[int] = None
+
+
+class InventoryAttachment(BaseModel):
+    id: str
+    filename: str
+    content_type: str
+
+
+class InventoryTransaction(BaseModel):
+    id: str
+    date: date
+    text: str
+    amount_cents: int
+    account_owner_hub_id: Optional[int] = None
+    member_hub_id: Optional[int] = None
+    asset_id: Optional[str] = None
+    items: list[InventoryItem] = []
+    attachments: list[InventoryAttachment] = []
+
+
+class InventoryAsset(BaseModel):
+    id: str
+    name: str
+    price_cents: Optional[int] = None
+    purchase_date: Optional[date] = None
+    owner_hub_id: Optional[int] = None
+    common: bool
+    purchase_transaction_id: Optional[str] = None
+
+
 # Budget Schemas
 class BudgetBase(BaseModel):
     # A budget is for a category or for a tag (issue #56): exactly one of the two

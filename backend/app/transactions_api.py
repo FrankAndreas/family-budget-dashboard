@@ -29,6 +29,18 @@ def get_transactions(
     return reconcile.annotate(db, crud.get_transactions(db, account_id=account_id, skip=skip, limit=limit))
 
 
+@router.get("/transactions/{transaction_id}", response_model=schemas.Transaction)
+def get_transaction(
+    transaction_id: str,
+    current_user: models.User = Depends(auth.get_current_user_from_token),
+    db: Session = Depends(database.get_db),
+):
+    transaction = crud.get_transaction(db, transaction_id)
+    if not transaction or not attachments.can_access(db, current_user, transaction, write=False):
+        raise messages.api_error(404, "transaction_not_found")
+    return reconcile.annotate(db, [transaction])[0]
+
+
 @router.post("/transactions", response_model=schemas.Transaction)
 def create_transaction(
     transaction: schemas.TransactionCreate,
