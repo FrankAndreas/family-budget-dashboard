@@ -38,6 +38,7 @@ from . import (
     emails_api,
     inbox,
     scans,
+    inventory_api,
     i18n,
 )
 from . import hub, messages
@@ -129,6 +130,7 @@ app.include_router(receipt_ai.router, prefix="/api/v1")
 app.include_router(emails_api.router, prefix="/api/v1")
 app.include_router(inbox.router, prefix="/api/v1")
 app.include_router(scans.router, prefix="/api/v1")
+app.include_router(inventory_api.router, prefix="/api/v1")
 
 
 @app.exception_handler(messages.CodedError)
