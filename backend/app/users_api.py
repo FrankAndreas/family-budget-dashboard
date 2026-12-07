@@ -5,7 +5,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Body, Depends, Request, status
 from sqlalchemy.orm import Session
 
-from . import auth, crud, database, hub, hub_people, messages, models, ownership, privacy, schemas
+from . import auth, crud, database, hub, hub_people, messages, models, ownership, privacy, schemas, start_view
 from .privacy import is_dependent, is_parent
 
 router = APIRouter()
@@ -32,6 +32,16 @@ def read_users(
 @router.get("/me", response_model=schemas.User)
 def read_users_me(current_user: models.User = Depends(auth.get_current_user_from_token)):
     return current_user
+
+
+@router.put("/me/start-view", response_model=schemas.User)
+def update_start_view(
+    choice: schemas.StartView,
+    current_user: models.User = Depends(auth.get_current_user_from_token),
+    db: Session = Depends(database.get_db),
+):
+    """The person's own start view; None goes back to the default (Accounts)."""
+    return start_view.set_start_view(db, current_user, choice.start_view)
 
 
 @router.put("/users/{user_id}", response_model=schemas.User)

@@ -3,6 +3,7 @@ from typing import Annotated, Optional, Literal
 from datetime import date, datetime, timezone
 from .models import UserRole, AccountType, CategoryType, ShareLevel
 from . import i18n
+from .start_view import StartViewKey
 
 
 # User Schemas
@@ -20,9 +21,16 @@ class User(UserBase):
     language: str = "de"
     # The person's look from the hub (family-hub-theme)
     theme: str = "aurora"
+    # The sub-tab the app opens with (design 2026-12-07); None = Accounts
+    start_view: Optional[str] = None
 
     class Config:
         from_attributes = True
+
+
+class StartView(BaseModel):
+    model_config = {"extra": "forbid"}
+    start_view: Optional[StartViewKey] = None
 
 
 class RemovedUser(BaseModel):

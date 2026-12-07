@@ -87,6 +87,11 @@ class User(Base):
         return str((self.settings or {}).get("theme") or "aurora")
 
     @property
+    def start_view(self) -> Optional[str]:
+        """The sub-tab the app opens with for this person (start_view.KEYS); None = the default."""
+        return (self.settings or {}).get("start_view")
+
+    @property
     def language(self) -> str:
         """Stored in settings; the default language if none was chosen."""
         from . import i18n
