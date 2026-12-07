@@ -33,7 +33,7 @@ import StartViewSettings from '../../components/StartViewSettings';
 export default function Dashboard() {
     const { t } = useTranslation();
     const { user, logout } = useAuth();
-    const { users, shares, reload: reloadFamily } = useFamily();
+    const { users, shares, reload: reloadFamily, loaded: familyLoaded } = useFamily();
     const { splits, reload: reloadSplits } = useSplits();
     const { assets, reload: reloadAssets } = useAssets();
     // The sub-tab picked here (or by a link from the inventory); until then the person's start view (below)
@@ -148,8 +148,14 @@ export default function Dashboard() {
     const hasOtherParent = users.some(u => u.role === 'PARENT' && u.id !== user?.id && u.is_active !== false);
 
     const areas = visibleAreas({ isParent, hasOtherParent });
-    // The person's start view (design 2026-12-07): Common shows once the family has loaded with the second parent
-    const activeTab = chosenTab ?? startTab(user?.start_view, { isParent, hasOtherParent });
+    const visibleTabs = areas.flatMap(({ tabs }) => tabs);
+    // The person's start view (design 2026-12-07)
+    const start = startTab(user?.start_view, { isParent, hasOtherParent });
+    // Common as start view needs the family: until it has loaded, the page waits instead of showing Accounts first
+    // (issue #216)
+    const deciding = !chosenTab && user?.start_view === 'common' && !familyLoaded;
+    // A sub-tab that went away while open (the second parent left the hub) gives way to the start view
+    const activeTab = chosenTab === 'settings' || (chosenTab && visibleTabs.includes(chosenTab)) ? chosenTab : start;
     const selectTab = (tab: SubTab | 'settings') => {
         // Both the area left and the area opened remember their sub-tab
         setLastTab(last => ({
@@ -163,17 +169,20 @@ export default function Dashboard() {
         reloadSplits();
         reloadAssets();
     };
-    // An area whose remembered sub-tab is gone (the second parent left) opens with its first one
+    // An area not opened yet opens with the start view if it is there (also after a link from the inventory went
+    // elsewhere, issue #216); one whose remembered sub-tab is gone (the second parent left) with its first one
     const lastShown = Object.fromEntries(areas.map(({ area, tabs }) => {
-        const last = activeTab !== 'settings' && areaOf(activeTab) === area ? activeTab : lastTab[area];
+        const last = activeTab !== 'settings' && areaOf(activeTab) === area ? activeTab
+            : lastTab[area] ?? (areaOf(start) === area ? start : undefined);
         return [area, last && tabs.includes(last) ? last : tabs[0]];
     })) as Record<Area, SubTab>;
     // The page's title names the sub-tab ("Budgets · Family Finances"), so screen readers and the browser's tabs tell them apart
     const tabName = t(`dashboard.tabs.${activeTab}`);
     const appName = t('common.appName');
     useEffect(() => {
-        document.title = `${tabName} · ${appName}`;
-    }, [tabName, appName]);
+        // Not while the start view waits for the family: it would name Accounts first
+        if (!deciding) document.title = `${tabName} · ${appName}`;
+    }, [tabName, appName, deciding]);
 
     return (
         <div className="min-h-screen p-3 pb-24 sm:p-6">
@@ -204,10 +213,10 @@ export default function Dashboard() {
                 </div>
             </header>
 
-            <DashboardNav areas={areas} active={activeTab} lastTab={lastShown} onSelect={selectTab} />
+            {!deciding && <DashboardNav areas={areas} active={activeTab} lastTab={lastShown} onSelect={selectTab} />}
 
-            {/* Tab Content (and a failed load above it) */}
-            <main>
+            {/* Tab Content (and a failed load above it); hidden while the start view waits for the family */}
+            <main hidden={deciding}>
             {error && (
                 <div role="alert" className="mb-6 p-4 bg-danger/20 border border-danger/50 rounded-lg text-ink flex justify-between items-center">
                     <span>{error}</span>

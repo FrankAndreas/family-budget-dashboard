@@ -583,7 +583,7 @@ const de = {
         title: 'Teilen',
         levels: { NONE: 'Nicht teilen', VIEW: 'Darf ansehen', EDIT: 'Darf ansehen und verwalten' },
         introChild: 'Wähle, was jeder Elternteil mit deinen Konten, Buchungen und Budgets darf. Der Privatsphäre-Modus verbirgt alles vor allen Eltern.',
-        introParent: 'Deine Konten, Buchungen und Budgets sind privat. Kosten, die du teilst, laufen über den Tab «Gemeinsam», den beide Eltern immer sehen.',
+        introParent: 'Deine Konten, Buchungen und Budgets sind privat. Kosten, die du teilst, laufen über «Buchhaltung · Gemeinsam», das beide Eltern immer sehen.',
         shareWithBefore: 'Meine Finanzen teilen mit ',
         saveFailed: 'Teilen konnte nicht gespeichert werden',
     },
@@ -802,7 +802,7 @@ const de = {
         rulesTitle: '🔒 Regeln zur Privatsphäre',
         rules: {
             parents: 'Konten und Budgets jedes Elternteils sind privat, ausser sie werden unter Einstellungen → Teilen freigegeben (ansehen oder verwalten)',
-            common: 'Den Tab «Gemeinsam» (geteilte Kosten und Ausgleich) sehen beide Eltern',
+            common: '«Buchhaltung · Gemeinsam» (geteilte Kosten und Ausgleich) sehen beide Eltern',
             children: 'Eltern sehen die Jugendlohn-Daten der Kinder (wenn die Privatsphäre aus ist); ein Kind kann einen Elternteil verwalten lassen',
             own: 'Kinder sehen nur ihre eigenen Daten',
             privacy: 'Ein Kind mit Jugendlohn kann den Privatsphäre-Modus einschalten: Dann sehen die Eltern keine seiner Konten und Buchungen',

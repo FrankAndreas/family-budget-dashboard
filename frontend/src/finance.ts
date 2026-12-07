@@ -1,6 +1,7 @@
 import type { AttachmentInfo } from './receipts';
 import { useCallback, useEffect, useState } from 'react';
 import api from './api';
+import { useAuth } from './AuthContext';
 
 export interface Split {
     id: string;
@@ -30,14 +31,18 @@ export function useSplits() {
     const [splits, setSplits] = useState<Split[]>([]);
     const [version, setVersion] = useState(0);
 
+    // Only parents have them: a child isn't sent to ask (issue #214)
+    const isParent = useAuth().user?.role === 'PARENT';
+
     useEffect(() => {
+        if (!isParent) return;
         api.get('/api/v1/splits')
             .then(response => setSplits(response.data))
             .catch(() => setSplits([]));
-    }, [version]);
+    }, [version, isParent]);
 
     const reload = useCallback(() => setVersion(v => v + 1), []);
-    return { splits, reload };
+    return { splits: isParent ? splits : [], reload };
 }
 
 export interface Budget {
@@ -124,14 +129,18 @@ export function useAssets() {
     const [assets, setAssets] = useState<Asset[]>([]);
     const [version, setVersion] = useState(0);
 
+    // Only parents have them: a child isn't sent to ask (issue #214)
+    const isParent = useAuth().user?.role === 'PARENT';
+
     useEffect(() => {
+        if (!isParent) return;
         api.get('/api/v1/assets')
             .then(response => setAssets(response.data))
             .catch(() => setAssets([]));
-    }, [version]);
+    }, [version, isParent]);
 
     const reload = useCallback(() => setVersion(v => v + 1), []);
-    return { assets, reload };
+    return { assets: isParent ? assets : [], reload };
 }
 
 export interface PlannedCost {

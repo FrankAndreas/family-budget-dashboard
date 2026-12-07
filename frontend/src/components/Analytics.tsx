@@ -95,7 +95,8 @@ export default function Analytics() {
                 </select>
             </div>
 
-            <AskBox key={ownerId} ownerId={ownerId} />
+            {/* Only once the family has loaded: a new key would start it over and lose the question (issue #217) */}
+            {ownerId && <AskBox key={ownerId} ownerId={ownerId} />}
 
             {/* Summary Cards */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

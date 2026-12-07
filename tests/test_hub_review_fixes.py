@@ -148,3 +148,33 @@ def test_new_person_waits_for_the_running_refresh(client, family_hub, monkeypatc
         first.join()
     assert response.status_code == 200, response.text
     assert response.json()["username"] == "nina"
+
+
+# A parent's family list is the hub's as it is now (forced refresh): when another request's refresh is running, the
+# list waits for it instead of answering with the people kept here, a parent the hub removed among them (issue #217,
+# seen in the browser tests: the page asks for /users twice at once)
+def test_the_family_list_waits_for_the_running_refresh(client, family_hub, monkeypatch):
+    mum = register(client, "mum")
+    register(client, "dad")
+    family_hub.remove_access("dad")
+    fetch = hub.client.fetch_people
+    started, release = threading.Event(), threading.Event()
+
+    def slow(login):
+        people = fetch(login)
+        started.set()
+        release.wait(5)
+        return people
+
+    monkeypatch.setattr(hub.client, "fetch_people", slow)
+    hub_people.forget()
+    with database.SessionLocal() as db:
+        first = threading.Thread(target=hub_people.refresh, args=(db, "tok-mum", True))
+        first.start()
+        assert started.wait(5)
+        threading.Timer(0.3, release.set).start()
+        response = client.get(f"{BASE_URL}/users", headers=mum)
+        first.join()
+    assert response.status_code == 200, response.text
+    names = [person["username"] for person in response.json()]
+    assert "mum" in names and "dad" not in names

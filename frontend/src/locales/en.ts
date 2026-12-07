@@ -585,7 +585,7 @@ const en: Messages = {
         title: 'Sharing',
         levels: { NONE: "Don't share", VIEW: 'Can view', EDIT: 'Can view and manage' },
         introChild: 'Choose what each parent may do with your accounts, transactions and budgets. Privacy mode hides everything from all parents.',
-        introParent: 'Your accounts, transactions and budgets are private. Costs you share go through the Common tab, which both parents always see.',
+        introParent: 'Your accounts, transactions and budgets are private. Costs you share go through Bookkeeping · Common, which both parents always see.',
         shareWithBefore: 'Share my finances with ',
         saveFailed: 'Failed to save sharing',
     },
@@ -804,7 +804,7 @@ const en: Messages = {
         rulesTitle: '🔒 Privacy Rules',
         rules: {
             parents: "Each parent's accounts and budgets are private unless shared in Settings → Sharing (view or manage)",
-            common: 'The Common tab (shared costs and settling up) is visible to both parents',
+            common: 'Bookkeeping · Common (shared costs and settling up) is visible to both parents',
             children: "Parents can view children's own-allowance data (if privacy is off); a child can let a parent manage it",
             own: 'Children can only view their own data',
             privacy: 'A child with own allowance can turn on privacy mode: parents then see none of their accounts and bookings',

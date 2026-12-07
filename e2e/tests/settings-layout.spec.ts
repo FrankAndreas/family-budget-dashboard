@@ -48,7 +48,7 @@ test('with a second parent the Common tab and the sharing rules appear', async (
     await expect(page.getByRole('heading', { name: 'Common budget' })).toBeVisible();
     await tab(page, 'Settings');
     await expect(page.getByText('Privacy & Security')).toBeVisible();
-    await expect(page.getByText('The Common tab (shared costs and settling up) is visible to both parents')).toBeVisible();
+    await expect(page.getByText('Bookkeeping · Common (shared costs and settling up) is visible to both parents')).toBeVisible();
     // Only children with their own money have privacy mode
     await expect(page.getByText(/privacy mode/)).toHaveCount(0);
     expect(errors).toEqual([]);
