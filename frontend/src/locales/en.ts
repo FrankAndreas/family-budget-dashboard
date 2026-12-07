@@ -42,6 +42,11 @@ const en: Messages = {
             settings: 'Settings',
         },
     },
+    startView: {
+        title: 'Start view',
+        intro: 'What the app opens with, on every device.',
+        saveFailed: 'Could not save the start view',
+    },
     scopes: {
         label: 'Whose money to show',
         myMoney: 'My Money',

@@ -40,6 +40,11 @@ const de = {
             settings: 'Einstellungen',
         },
     },
+    startView: {
+        title: 'Startansicht',
+        intro: 'Womit die App öffnet, auf jedem Gerät.',
+        saveFailed: 'Startansicht konnte nicht gespeichert werden',
+    },
     scopes: {
         label: 'Wessen Geld anzeigen',
         myMoney: 'Mein Geld',
