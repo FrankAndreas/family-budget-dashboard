@@ -27,7 +27,8 @@ import { useReceiptReading } from '../../receipts';
 import { useFamily } from '../../useFamily';
 import { accessTo, canWrite, dependents } from '../../family';
 import DashboardNav from '../../components/DashboardNav';
-import { areaOf, visibleAreas, type Area, type SubTab } from '../../navigation';
+import { areaOf, startTab, visibleAreas, type Area, type SubTab } from '../../navigation';
+import StartViewSettings from '../../components/StartViewSettings';
 
 export default function Dashboard() {
     const { t } = useTranslation();
@@ -35,9 +36,10 @@ export default function Dashboard() {
     const { users, shares, reload: reloadFamily } = useFamily();
     const { splits, reload: reloadSplits } = useSplits();
     const { assets, reload: reloadAssets } = useAssets();
-    const [activeTab, setActiveTab] = useState<SubTab | 'settings'>('overview');
+    // The sub-tab picked here (or by a link from the inventory); until then the person's start view (below)
+    const [chosenTab, setChosenTab] = useState<SubTab | 'settings' | null>(null);
     // The sub-tab each area shows when it is opened again: the one last shown there, while the page is open
-    const [lastTab, setLastTab] = useState<Record<Area, SubTab>>({ bookkeeping: 'overview', budget: 'budgets', purchases: 'wishes' });
+    const [lastTab, setLastTab] = useState<Partial<Record<Area, SubTab>>>({});
     // Photographing a pile of receipts into the inbox (receipt scan)
     const [scanning, setScanning] = useState(false);
     const [accounts, setAccounts] = useState<Account[]>([]);
@@ -64,8 +66,7 @@ export default function Dashboard() {
         if (booking) {
             fetchTransaction<Transaction & { account_id: string }>(booking)
                 .then(found => {
-                    setActiveTab('overview');
-                    setLastTab(last => ({ ...last, bookkeeping: 'overview' }));
+                    setChosenTab('overview');
                     setSelectedAccount(found.account_id);
                     setOpenBookingId(found.id);
                 })
@@ -80,8 +81,7 @@ export default function Dashboard() {
             }
             api.get(`/api/v1/assets/${encodeURIComponent(asset)}`)
                 .then(() => {
-                    setActiveTab('investments');
-                    setLastTab(last => ({ ...last, purchases: 'investments' }));
+                    setChosenTab('investments');
                     setFocusAssetId(asset);
                 })
                 .catch(error => {
@@ -148,17 +148,26 @@ export default function Dashboard() {
     const hasOtherParent = users.some(u => u.role === 'PARENT' && u.id !== user?.id && u.is_active !== false);
 
     const areas = visibleAreas({ isParent, hasOtherParent });
+    // The person's start view (design 2026-12-07): Common shows once the family has loaded with the second parent
+    const activeTab = chosenTab ?? startTab(user?.start_view, { isParent, hasOtherParent });
     const selectTab = (tab: SubTab | 'settings') => {
-        setActiveTab(tab);
-        if (tab !== 'settings') setLastTab(last => ({ ...last, [areaOf(tab)]: tab }));
+        // Both the area left and the area opened remember their sub-tab
+        setLastTab(last => ({
+            ...last,
+            ...(activeTab !== 'settings' ? { [areaOf(activeTab)]: activeTab } : {}),
+            ...(tab !== 'settings' ? { [areaOf(tab)]: tab } : {}),
+        }));
+        setChosenTab(tab);
         // Other tabs may have changed the family, splits or investments the forms here offer
         reloadFamily();
         reloadSplits();
         reloadAssets();
     };
     // An area whose remembered sub-tab is gone (the second parent left) opens with its first one
-    const lastShown = Object.fromEntries(areas.map(({ area, tabs }) =>
-        [area, tabs.includes(lastTab[area]) ? lastTab[area] : tabs[0]])) as Record<Area, SubTab>;
+    const lastShown = Object.fromEntries(areas.map(({ area, tabs }) => {
+        const last = activeTab !== 'settings' && areaOf(activeTab) === area ? activeTab : lastTab[area];
+        return [area, last && tabs.includes(last) ? last : tabs[0]];
+    })) as Record<Area, SubTab>;
     // The page's title names the sub-tab ("Budgets · Family Finances"), so screen readers and the browser's tabs tell them apart
     const tabName = t(`dashboard.tabs.${activeTab}`);
     const appName = t('common.appName');
@@ -285,6 +294,7 @@ export default function Dashboard() {
                     {/* Which category an imported booking or receipt article gets: next to the categories */}
                     {user?.role === 'PARENT' && <RuleSettings version={dataVersion} />}
                     <ShareSettings />
+                    <StartViewSettings areas={areas} />
                     <HubSettings />
                     <DataManager onDataChanged={refresh} />
                 </div>

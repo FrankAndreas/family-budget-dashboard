@@ -5,7 +5,7 @@ import { applyLanguage, type Language } from './i18n';
 import type { FamilyUser } from './family';
 
 // The logged-in person: a family member, with the language they picked in the hub
-type User = FamilyUser & { language: Language; theme: string };
+type User = FamilyUser & { language: Language; theme: string; start_view?: string | null };
 
 // Where the login stands: still asking, logged in, logged in at the hub without access here, or the hub can't be reached
 export type AuthState = 'loading' | 'in' | 'no_access' | 'hub_down';

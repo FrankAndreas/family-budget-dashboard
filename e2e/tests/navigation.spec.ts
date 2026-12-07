@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { addToHub, call, hubLogin, login, newParent, tab, type Parent } from './helpers';
+import { addToHub, call, giveAccess, hubLogin, login, newParent, tab, type Parent } from './helpers';
 
 // Three areas instead of eight tabs (design 2026-12-07): Bookkeeping, Budget, Purchases, each with its sub-tabs
 
@@ -66,6 +66,69 @@ test('settings open from the gear', async ({ page, request }) => {
     await expect(page.getByRole('heading', { name: 'Data Management' })).toBeVisible();
     await expect(page).toHaveTitle('Settings · Family Finances');
     await expect(areas(page).locator('[aria-current]')).toHaveCount(0);
+});
+
+const current = (page: Page, area: string, name: string) =>
+    expect(row(page, area).getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+
+test('the start view is the person\'s and applies after a reload', async ({ page, request }) => {
+    const parent = await newParent(request);
+    const errors = await login(page, parent);
+    await tab(page, 'Settings');
+    await page.getByRole('combobox', { name: 'Start view' }).selectOption({ label: '💰 Budget · Budgets' });
+    await expect.poll(async () => (await call(request, parent, 'GET', '/me')).start_view).toBe('budgets');
+    // Choosing it doesn't leave Settings
+    await expect(page).toHaveTitle('Settings · Family Finances');
+    await page.reload();
+    await expect(page).toHaveTitle('Budgets · Family Finances');
+    await expect(areas(page).getByRole('button', { name: '💰 Budget' })).toHaveAttribute('aria-current', 'page');
+    await current(page, 'Budget', 'Budgets');
+    expect(errors).toEqual([]);
+});
+
+test('Common as start view waits for the family, and falls back to Accounts without a second parent', async ({ page, request }) => {
+    const parent = await newParent(request);
+    const second = await addToHub(request, `${parent.name}b`, 'PARENT');
+    await call(request, parent, 'PUT', '/me/start-view', { start_view: 'common' });
+    const errors = await login(page, parent);
+    await expect(page).toHaveTitle('Common · Family Finances');
+    await current(page, 'Bookkeeping', 'Common');
+
+    await giveAccess(request, second, false);
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Common', exact: true })).toHaveCount(0);
+    await expect(page).toHaveTitle('Accounts · Family Finances');
+    await current(page, 'Bookkeeping', 'Accounts');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(errors).toEqual([]);
+});
+
+test('links from the inventory beat the start view', async ({ page, request }) => {
+    const parent = await newParent(request);
+    const me = (await call(request, parent, 'GET', '/me')).id;
+    await call(request, parent, 'PUT', '/me/start-view', { start_view: 'wishes' });
+    const asset = await call(request, parent, 'POST', '/assets',
+        { owner_id: me, name: 'Muster-Velo', price: 900, purchase_date: '2026-01-10', lifespan_years: 8 });
+    const account = await call(request, parent, 'POST', '/accounts', { name: 'Haushalt', type: 'BANK' });
+    const categories = await call(request, parent, 'GET', '/categories');
+    const groceries = categories.find((c: { name: string }) => c.name === 'Groceries').id;
+    const booking = await call(request, parent, 'POST', '/transactions', {
+        account_id: account.id, date: '2026-09-03T12:00:00Z', description: 'Muster Laden',
+        items: [{ name: 'Brot', amount: 50, category_id: groceries }],
+    });
+    const errors = await login(page, parent);
+    await expect(page).toHaveTitle('Wishes · Family Finances');
+
+    await page.goto(`/?asset=${asset.id}`);
+    await expect(page.getByRole('heading', { name: 'Muster-Velo' })).toBeInViewport();
+    await expect(page).toHaveTitle('Investments · Family Finances');
+    await current(page, 'Purchases', 'Investments');
+
+    await page.goto(`/?booking=${booking.id}`);
+    await expect(page.getByText('Brot')).toBeVisible();
+    await expect(page).toHaveTitle('Accounts · Family Finances');
+    await current(page, 'Bookkeeping', 'Accounts');
+    expect(errors).toEqual([]);
 });
 
 test.describe('on a phone', () => {

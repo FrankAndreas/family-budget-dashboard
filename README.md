@@ -1,11 +1,15 @@
-# Family Budget
+# Familienfinanzen (Family Finances)
 
-A self-hosted budget app for a family, running on a home NAS. It keeps two things apart:
+A self-hosted finance app for a family, running on a home NAS (repository and containers keep the old name
+"budget"). It is organised by three questions about the same bookings:
 
-- **Budget:** what the family spends per category and month, against the plan (Budgets, Analytics, Common budget,
-  Yearly bills, Investments, Wishes).
-- **Accounts:** whether each account matches reality: balances, transfers between own accounts, clearing accounts
-  (e.g. Migros) with a monthly check.
+- **📒 Bookkeeping**, what did we spend: accounts and bookings, analytics, the parents' common costs. Each account
+  is checked against reality: balances, transfers between own accounts, clearing accounts (e.g. Migros) with a
+  monthly check.
+- **💰 Budget**, what should we spend: budgets per category and month, yearly bills.
+- **🛒 Purchases**, what do we want to spend: wishes and investments.
+
+Settings sit behind the gear; each person picks the view the app opens with.
 
 Bookings come in by hand, or in bulk from bank and Migros exports through small converters and an import preview.
 
