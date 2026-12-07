@@ -1,5 +1,6 @@
 """Database foundation: enforced links, calculated balances, migrations on start-up (issue #29)."""
 
+import json
 import logging
 from pathlib import Path
 
@@ -212,3 +213,21 @@ def test_category_keys_migration(tmp_path):
     with engine.connect() as conn:
         keys = dict(conn.execute(text("SELECT name, system_key FROM categories")).all())
     assert keys == {"Settle up": "SETTLE_UP", "Groceries": None}
+
+
+def test_start_view_moves_to_its_own_column(tmp_path):
+    # Issue #215: 0024 takes the start view out of settings, which the hub sync rewrites
+    engine = sqlite(tmp_path)
+    without_link_checks(
+        engine,
+        "CREATE TABLE users (id VARCHAR PRIMARY KEY, username VARCHAR, pin_hash VARCHAR, role VARCHAR(6), "
+        "privacy_enabled BOOLEAN, is_active BOOLEAN, settings JSON)",
+        "INSERT INTO users (id, username, role, is_active, settings) VALUES "
+        "('u1', 'mum', 'PARENT', 1, '{\"language\": \"de\", \"start_view\": \"wishes\"}'), "
+        "('u2', 'dad', 'PARENT', 1, '{\"language\": \"en\"}'), ('u3', 'kim', 'CHILD', 1, NULL)",
+    )
+    database_setup.setup(engine)
+    with engine.connect() as conn:
+        rows = conn.execute(text("SELECT username, start_view, settings FROM users ORDER BY username")).all()
+    found = {name: (view, json.loads(settings) if settings else None) for name, view, settings in rows}
+    assert found == {"dad": (None, {"language": "en"}), "kim": (None, None), "mum": ("wishes", {"language": "de"})}
