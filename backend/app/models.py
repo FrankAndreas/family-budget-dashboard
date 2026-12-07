@@ -69,6 +69,9 @@ class User(Base):
     # Whether the family hub lists the person for this app; a removed person is hidden here, their data kept
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=True)
     settings: Mapped[Any] = mapped_column(JSON, default={}, nullable=True)
+    # The sub-tab the app opens with (start_view.KEYS); None = the default. Its own column, not in settings, which
+    # the hub sync rewrites (issue #215)
+    start_view: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     # Wrong PINs in a row, and until when logins are refused after too many (see auth.MAX_WRONG_PINS)
     failed_logins: Mapped[int] = mapped_column(Integer, default=0, nullable=True)
     locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -85,11 +88,6 @@ class User(Base):
     def theme(self) -> str:
         """The person's look as the hub sends it (family-hub-theme); the page falls back for one it doesn't know."""
         return str((self.settings or {}).get("theme") or "aurora")
-
-    @property
-    def start_view(self) -> Optional[str]:
-        """The sub-tab the app opens with for this person (start_view.KEYS); None = the default."""
-        return (self.settings or {}).get("start_view")
 
     @property
     def language(self) -> str:

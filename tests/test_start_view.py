@@ -68,3 +68,32 @@ def test_it_is_only_ones_own(client):
     dad = register(client, "dad")
     put(client, mum, "bills")
     assert me(client, dad)["start_view"] is None
+
+
+def test_a_hub_sync_that_read_the_person_before_the_choice_keeps_it(client):
+    # Issue #215: the sync loads the person, the start view is chosen, then the sync writes the hub's language
+    from app import database, models
+
+    mum = register(client, "mum")
+    with database.SessionLocal() as sync:
+        stale = sync.query(models.User).filter_by(username="mum").one()
+        _ = stale.settings
+        assert put(client, mum, "wishes").status_code == 200
+        stale.settings = {**(stale.settings or {}), "language": "de", "theme": "aurora"}
+        sync.commit()
+    assert me(client, mum)["start_view"] == "wishes"
+
+
+def test_a_child_cannot_choose_a_parent_view(client):
+    # Issue #216: a child doesn't see Common, Yearly bills or Investments, so they can't open with them
+    register(client, "mum")
+    kid = register(client, "kid", role="CHILD")
+    for value in ("common", "bills", "investments"):
+        assert put(client, kid, value).status_code == 403
+    assert me(client, kid)["start_view"] is None
+
+
+def test_a_parent_alone_can_still_choose_common(client):
+    # Whether Common shows depends on a second parent, who may come later: the app falls back meanwhile
+    mum = register(client, "mum")
+    assert put(client, mum, "common").status_code == 200
