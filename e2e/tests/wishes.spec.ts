@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { login, newParent } from './helpers';
+import { login, newParent, tab } from './helpers';
 
 const names = (page: Page, selector: string) => page.locator(selector).allTextContents();
 
@@ -7,7 +7,7 @@ const names = (page: Page, selector: string) => page.locator(selector).allTextCo
 test('wish lists and the family plan', async ({ page, request }) => {
     const parent = await newParent(request);
     const errors = await login(page, parent);
-    await page.getByRole('button', { name: 'Wishes' }).click();
+    await tab(page, 'Wishes');
 
     for (const [name, estimate] of [['Bike', '800'], ['Lamp', '120'], ['Tent', '300']]) {
         await page.getByRole('button', { name: '+ Add wish' }).click();

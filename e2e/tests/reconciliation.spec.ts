@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { call, login, newParent } from './helpers';
+import { call, login, newParent, tab } from './helpers';
 
 // Invented IBAN and texts (the repository is public); another IBAN than bank-import.spec.ts, the database is shared
 const IBAN = 'CH5604835012345678009';
@@ -36,13 +36,13 @@ test('receipt confirmed by the bank statement', async ({ page, request }, testIn
         row('2026-09-05', 'Einkauf TWINT Muster Laden', '-84.30'),
         row('2026-09-20', `Einkauf TWINT ${shop}`, '-20.00'),
     ].join('\n') + '\n');
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await tab(page, 'Settings');
     await page.getByLabel('File to import').setInputFiles(file);
     await expect(page.getByLabel('Booking that line 2 confirms')).toHaveValue(receipt.id);
     await page.getByRole('button', { name: 'Import 2 transactions' }).click();
     await expect(page.getByText('Imported 2 transactions')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Accounts' }).first().click();
+    await tab(page, 'Accounts');
     await expect(page.getByText('no payment found')).toBeVisible();
     await expect(page.getByText('receipt missing')).toBeVisible();
     // The receipt is confirmed: it shows its bank line when opened

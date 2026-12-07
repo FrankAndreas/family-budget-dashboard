@@ -13,10 +13,12 @@ test('a parent on their own: no Common tab, rules next to the categories, no pri
     });
     const errors = await login(page, parent);
 
-    await expect(page.getByRole('button', { name: '📦 Investments' })).toBeVisible();
-    await expect(page.getByRole('button', { name: '🤝 Common' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Bookkeeping', exact: true }).and(page.locator(':visible'))
+        .getByRole('button')).toHaveText(['Accounts', 'Analytics']);
+    await tab(page, 'Investments');
+    await expect(page.getByRole('button', { name: 'Common', exact: true })).toHaveCount(0);
 
-    await tab(page, '⚙️ Settings');
+    await tab(page, 'Settings');
     const headings = await page.locator('details > summary h2').allInnerTexts();
     expect(headings.indexOf('Category rules')).toBe(headings.indexOf('Tags') + 1);
     expect(headings.indexOf('Category rules')).toBeLessThan(headings.indexOf('Data Management'));
@@ -34,11 +36,17 @@ test('a parent on their own: no Common tab, rules next to the categories, no pri
 test('with a second parent the Common tab and the sharing rules appear', async ({ page, request }) => {
     const parent = await newParent(request);
     await addToHub(request, `${parent.name}b`, 'PARENT');
+    // The shared test family may have children with their own money (other tests): here it is the two parents
+    await page.route('**/api/v1/users', async route => {
+        const response = await route.fetch();
+        const users: { username: string }[] = await response.json();
+        await route.fulfill({ response, json: users.filter(u => u.username.startsWith(parent.name)) });
+    });
     const errors = await login(page, parent);
 
-    await tab(page, '🤝 Common');
+    await tab(page, 'Common');
     await expect(page.getByRole('heading', { name: 'Common budget' })).toBeVisible();
-    await tab(page, '⚙️ Settings');
+    await tab(page, 'Settings');
     await expect(page.getByText('Privacy & Security')).toBeVisible();
     await expect(page.getByText('The Common tab (shared costs and settling up) is visible to both parents')).toBeVisible();
     // Only children with their own money have privacy mode

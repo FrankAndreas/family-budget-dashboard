@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { call, login, newParent } from './helpers';
+import { call, login, newParent, tab } from './helpers';
 
 const HEADER = 'date,account,category,amount,direction,description,reference';
 
@@ -16,7 +16,7 @@ test('category changed in the preview becomes an import rule', async ({ page, re
     fs.writeFileSync(second, `${HEADER}\n2026-10-01,Bank,Unsorted,8.00,,${shop.toUpperCase()} Bahnhof,${parent.name}:2\n`);
 
     const errors = await login(page, parent);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await tab(page, 'Settings');
     await page.getByLabel('File to import').setInputFiles(first);
     const category = page.getByLabel('Category of line 2');
     // allTextContents doesn't wait: wait for the preview first

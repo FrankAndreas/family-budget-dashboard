@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { login, newParent } from './helpers';
+import { login, newParent, tab } from './helpers';
 
 // Settings → Categories: add, rename and delete a category; system categories are locked
 test('manage categories in Settings', async ({ page, request }) => {
     const parent = await newParent(request);
     const errors = await login(page, parent);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await tab(page, 'Settings');
     const section = page.locator('details', { has: page.getByRole('heading', { name: 'Categories' }) });
 
     // Unique name: categories are family-wide, and other tests share the database

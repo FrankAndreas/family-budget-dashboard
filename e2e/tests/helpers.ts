@@ -115,13 +115,26 @@ export async function login(page: Page, parent: Parent): Promise<string[]> {
     return errors;
 }
 
-// A tab by its name; on a phone the ones not in the bottom bar are behind "More"
+// The area each sub-tab is in (design 2026-12-07)
+const AREA_OF: Record<string, string> = {
+    Accounts: '📒 Bookkeeping', Analytics: '📒 Bookkeeping', Common: '📒 Bookkeeping',
+    Budgets: '💰 Budget', 'Yearly bills': '💰 Budget',
+    Wishes: '🛒 Purchases', Investments: '🛒 Purchases',
+};
+
+// A sub-tab by its (English) name: its area first, then the sub-tab if the area has more than one; 'Settings' is the
+// gear in the header
 export async function tab(page: Page, name: string): Promise<void> {
-    const button = page.getByRole('button', { name, exact: false }).first();
-    // Some tabs appear once the family has loaded (Common needs a second parent): wait a moment before "More"
-    const shown = await button.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false);
-    if (!shown) {
-        await page.getByRole('navigation', { name: 'Tabs' }).getByRole('button', { name: 'More tabs' }).click();
+    if (name === 'Settings') {
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        return;
     }
-    await button.click();
+    const area = AREA_OF[name];
+    expect(area, `a sub-tab called ${name}`).toBeTruthy();
+    await page.getByRole('navigation', { name: 'Areas' }).getByRole('button', { name: area, exact: true })
+        .and(page.locator(':visible')).click();
+    const row = page.getByRole('navigation', { name: area.split(' ').slice(1).join(' '), exact: true }).and(page.locator(':visible'));
+    // Some sub-tabs appear once the family has loaded (Common needs a second parent): wait a moment for the row
+    const shown = await row.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false);
+    if (shown) await row.getByRole('button', { name, exact: true }).click();
 }

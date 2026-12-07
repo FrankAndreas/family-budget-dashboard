@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { call, login, newParent } from './helpers';
+import { call, login, newParent, tab } from './helpers';
 
 // Invented IBAN (also in converter.example.toml) and texts: the repository is public
 const IBAN = 'CH93 0076 2011 6238 5295 7';
@@ -19,7 +19,7 @@ test('bank statement upload', async ({ page, request }, testInfo) => {
     await page.getByRole('button', { name: 'Create Account' }).click();
     await expect(page.getByText(IBAN)).toBeVisible();
 
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await tab(page, 'Settings');
     // A new database starts with the suggested rules; the button adds only what is missing
     await page.getByLabel('Search rules').fill('DOSENBACH');
     await expect(page.getByText('DOSENBACH SPORT → Sport')).toBeVisible();

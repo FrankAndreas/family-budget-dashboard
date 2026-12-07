@@ -21,13 +21,13 @@ test('the booking that bought an investment, and its tag in analytics', async ({
     await page.getByRole('button', { name: 'Add Transaction', exact: true }).click();
     await expect(page.getByText('Garage Muster')).toBeVisible();
 
-    await tab(page, '📦 Investments');
+    await tab(page, 'Investments');
     const card = page.locator('div.rounded-lg', { has: page.getByRole('heading', { name: 'Auto' }) }).last();
     await expect(card).toContainText("Bought for CHF 30'000.00");
     await expect(card).not.toContainText('estimated');
 
     // 30'000 over 10 years: 250 a month
-    await page.getByRole('button', { name: 'Analytics' }).click();
+    await tab(page, 'Analytics');
     const row = page.locator('[data-tag-row]', { hasText: `Mobilität ${parent.name}` });
     await expect(row).toContainText("CHF 30'000.00");
     await expect(row).toContainText('CHF 250.00 / month set aside');

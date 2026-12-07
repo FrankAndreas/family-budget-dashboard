@@ -44,7 +44,7 @@ async function everyTab(page: Page, request: APIRequestContext, theme = 'aurora'
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     for (const name of TABS) {
         await tab(page, name);
-        await expect(page).toHaveTitle(`${name} · Family Budget`);
+        await expect(page).toHaveTitle(`${name} · Family Finances`);
         await noViolations(page, name);
     }
     expect(errors).toEqual([]);
@@ -72,10 +72,12 @@ test('forms, tabs, charts and the confirm dialog', async ({ page, request }) => 
     await expect(page.getByLabel('Account name')).toBeVisible();
     await noViolations(page, 'booking and account forms');
 
-    const tabs = page.getByRole('navigation', { name: 'Tabs' }).first();
+    const areas = page.getByRole('navigation', { name: 'Areas' }).and(page.locator(':visible'));
     await tab(page, 'Budgets');
-    await expect(tabs.getByRole('button', { name: /Budgets/ })).toHaveAttribute('aria-current', 'page');
-    await expect(tabs.getByRole('button', { name: /Accounts/ })).not.toHaveAttribute('aria-current');
+    await expect(areas.getByRole('button', { name: '💰 Budget' })).toHaveAttribute('aria-current', 'page');
+    await expect(areas.getByRole('button', { name: '📒 Bookkeeping' })).not.toHaveAttribute('aria-current');
+    await expect(page.getByRole('navigation', { name: 'Budget', exact: true }).getByRole('button', { name: 'Budgets' }))
+        .toHaveAttribute('aria-current', 'page');
     await page.getByRole('button', { name: '+ Set Budget Limit' }).click();
     for (const field of ['Category', 'Budget limit', 'Budget period']) await expect(page.getByLabel(field, { exact: true }).first()).toBeVisible();
     await noViolations(page, 'budget form');
@@ -109,7 +111,7 @@ for (const theme of ['light', 'pastel']) test(`archived investments (${theme})`,
     await call(request, parent, 'POST', `/assets/${auto.id}/archive`, { archived_on: `${year}-01-15` });
     await showTheme(page, theme);
     await login(page, parent);
-    await tab(page, '📦 Investments');
+    await tab(page, 'Investments');
     await page.getByText(/Archived \(1\)/).click();
     await expect(page.locator('details[open]').getByRole('heading', { name: 'Auto' })).toBeVisible();
     await noViolations(page, 'archived');

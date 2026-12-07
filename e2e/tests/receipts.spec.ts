@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, login, newParent } from './helpers';
+import { call, login, newParent, tab } from './helpers';
 
 // A 1×1 white PNG: the fake AI ignores the picture and answers with a fixed Migros receipt
 const PNG = Buffer.from(
@@ -38,12 +38,12 @@ test('read a receipt, tag an item twice, and see it in analytics and a tag budge
     await items.click();
     await expect(page.getByText('Velo-Hose')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Analytics' }).click();
+    await tab(page, 'Analytics');
     const byTag = page.locator('.glass-card', { has: page.getByRole('heading', { name: /Spending by Tag/ }) });
     await expect(byTag.locator('div', { hasText: velo.name }).last()).toContainText('CHF 79.90');
     await expect(byTag.locator('div', { hasText: sport.name }).last()).toContainText('CHF 79.90');
 
-    await page.getByRole('button', { name: 'Budgets' }).click();
+    await tab(page, 'Budgets');
     await expect(page.getByText("CHF 79.90 / CHF 4'000.00")).toBeVisible();
     expect(errors).toEqual([]);
 });

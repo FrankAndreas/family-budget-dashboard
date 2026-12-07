@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { appConfirm, call, login, newParent, PYTHON } from './helpers';
+import { appConfirm, call, login, newParent, PYTHON, tab } from './helpers';
 
 const REPO = path.resolve(__dirname, '..', '..');
 // An example IBAN (invented data only: the repository is public)
@@ -32,7 +32,7 @@ test('converted bank export with a transfer to the Migros account', async ({ pag
     ]);
 
     const errors = await login(page, parent);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await tab(page, 'Settings');
     await page.getByLabel('File to import').setInputFiles(`${dir}/bank-import.csv`);
     await expect(page.getByText('3 ready')).toBeVisible();
     await expect(page.getByText('← out')).toBeVisible();
@@ -46,7 +46,7 @@ test('converted bank export with a transfer to the Migros account', async ({ pag
     expect(await balance(migros.id)).toBe(34.25);
 
     // The transfer on the Migros account: delete yes, edit no
-    await page.getByRole('button', { name: 'Accounts' }).first().click();
+    await tab(page, 'Accounts');
     await page.locator('.cursor-pointer', { hasText: 'Migros' }).click();
     await expect(page.getByRole('button', { name: 'Delete transaction' })).toHaveCount(1);
     await expect(page.getByRole('button', { name: 'Edit transaction' })).toHaveCount(0);

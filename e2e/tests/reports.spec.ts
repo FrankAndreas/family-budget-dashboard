@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, login, newParent } from './helpers';
+import { call, login, newParent, tab } from './helpers';
 
 // Budgets and Analytics show the numbers the server calculates (Swiss time)
 test('budget spending and analytics totals', async ({ page, request }) => {
@@ -17,11 +17,11 @@ test('budget spending and analytics totals', async ({ page, request }) => {
     await call(request, parent, 'POST', '/budgets', { category_id: category('Groceries'), limit: 200, period: 'MONTHLY' });
 
     const errors = await login(page, parent);
-    await page.getByRole('button', { name: 'Budgets' }).click();
+    await tab(page, 'Budgets');
     await expect(page.getByText('CHF 45.50 / CHF 200.00')).toBeVisible();
     await expect(page.getByText('22.8%')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Analytics' }).click();
+    await tab(page, 'Analytics');
     await expect(page.locator('.glass-card', { hasText: 'Income (This Month)' })).toContainText("CHF 3'000.00");
     await expect(page.locator('.glass-card', { hasText: 'Expenses (This Month)' })).toContainText('CHF 45.50');
     await expect(page.locator('.glass-card', { hasText: 'Net Savings (This Month)' })).toContainText("CHF 2'954.50");
