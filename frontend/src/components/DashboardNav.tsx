@@ -25,7 +25,7 @@ export default function DashboardNav({ areas, active, lastTab, onSelect }: Props
             {subTabs.map(tab => (
                 <button key={tab} type="button" onClick={() => onSelect(tab)}
                     aria-current={active === tab ? 'page' : undefined}
-                    className={`flex-1 whitespace-nowrap py-2 px-3 rounded-lg text-sm sm:text-base font-semibold transition-all ${active === tab
+                    className={`flex-auto sm:flex-1 min-w-0 whitespace-nowrap py-2 px-2 sm:px-3 rounded-lg text-sm sm:text-base font-semibold transition-all ${active === tab
                         ? 'bg-accent/20 text-ink border-2 border-accent'
                         : 'text-muted hover:bg-surface border-2 border-transparent'}`}>
                     {t(`dashboard.tabs.${tab}`)}
