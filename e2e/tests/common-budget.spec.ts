@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, login, newParent } from './helpers';
+import { call, login, newParent, tab } from './helpers';
 
 // More than two parents (#18): one line per parent, and settling up asks who pays whom
 test('common budget with more than two parents', async ({ page, request }) => {
@@ -24,7 +24,7 @@ test('common budget with more than two parents', async ({ page, request }) => {
     });
 
     const errors = await login(page, ann);
-    await page.getByRole('button', { name: 'Common' }).click();
+    await tab(page, 'Common');
     const balance = page.locator('.glass-card', { has: page.getByRole('heading', { name: 'Balance' }) });
     await expect(balance).toContainText('You are owed CHF 100.00');
     await expect(balance).toContainText(`${bea.name} owes CHF 50.00`);

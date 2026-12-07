@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, login, newParent } from './helpers';
+import { call, login, newParent, tab } from './helpers';
 
 // The app on a phone (issue #88): the accounts come early, the tab row shows that it scrolls, booking rows keep their
 // amount on one line and have buttons big enough to tap
@@ -20,27 +20,23 @@ test('the overview fits a phone', async ({ page, request }) => {
     // The header is one line: name, who you are, Logout (the greeting is for wider screens)
     await expect(page.getByTestId('who')).toHaveText(`${parent.name} (Parent)`);
     await expect(page.getByText(/Welcome back/)).toBeHidden();
-    const header = page.locator('.glass-card', { has: page.getByRole('heading', { name: 'Family Budget' }) });
+    const header = page.locator('.glass-card', { has: page.getByRole('heading', { name: 'Family Finances' }) });
     expect((await header.boundingBox())!.height).toBeLessThan(80);
 
     // The summary cards take a small part of the screen, not a whole one
     const summary = await page.getByTestId('summary-cards').boundingBox();
     expect(summary!.height).toBeLessThan(220);
 
-    // The tabs are a bar at the bottom of the screen (UX review 2026-11-07): the main four, the rest behind "More"
-    const bar = page.getByRole('navigation', { name: 'Tabs' });
+    // The three areas are a bar at the bottom of the screen (design 2026-12-07), no "More"
+    const bar = page.getByRole('navigation', { name: 'Areas' }).and(page.locator(':visible'));
     await expect(bar).toBeInViewport();
     const barBox = (await bar.boundingBox())!;
     expect(barBox.y + barBox.height).toBeGreaterThan(830);
-    for (const name of ['🏦 Accounts', '💰 Budgets', '📈 Analytics', '🎁 Wishes']) {
+    await expect(bar.getByRole('button')).toHaveCount(3);
+    for (const name of ['📒 Bookkeeping', '💰 Budget', '🛒 Purchases']) {
         await expect(bar.getByRole('button', { name, exact: true })).toBeVisible();
     }
-    await expect(bar.getByRole('button', { name: '⚙️ Settings' })).toHaveCount(0);
-    await bar.getByRole('button', { name: 'More tabs' }).click();
-    await expect(bar.getByRole('button', { name: '⚙️ Settings' })).toBeInViewport();
-    await expect(bar.getByRole('button', { name: '🧾 Yearly bills' })).toBeInViewport();
-    await bar.getByRole('button', { name: 'More tabs' }).click();
-    await expect(bar.getByRole('button', { name: '⚙️ Settings' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'More tabs' })).toHaveCount(0);
 
     // Scan receipts once on the page (in the inbox), not again above the bookings
     await expect(page.getByRole('button', { name: '📷 Scan receipts' })).toHaveCount(1);
@@ -72,8 +68,7 @@ test('settings fit a phone', async ({ page, request }) => {
     const groceries = categories.find((c: { name: string }) => c.name === 'Groceries').id;
     await call(request, parent, 'POST', '/import/rules', { text: shop, category_id: groceries });
     const errors = await login(page, parent);
-    await page.getByRole('button', { name: 'More tabs' }).click();
-    await page.getByRole('button', { name: '⚙️ Settings' }).click();
+    await tab(page, 'Settings');
 
     // Folded: only the headings, so the whole page is short
     await expect(page.getByRole('heading', { name: 'Data Management' })).toBeVisible();

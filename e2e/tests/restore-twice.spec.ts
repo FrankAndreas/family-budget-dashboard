@@ -15,7 +15,7 @@ test('a backup restored twice adds nothing twice', async ({ page, request }) => 
     }
     await call(request, parent, 'POST', '/budgets', { category_id: category('Dining Out'), limit: 100, period: 'MONTHLY' });
     const errors = await login(page, parent);
-    await tab(page, '⚙️ Settings');
+    await tab(page, 'Settings');
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: /Backup \(JSON\)/ }).click();
     const file = await (await download).path();

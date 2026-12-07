@@ -38,7 +38,7 @@ test('the form comes into view when editing an entry far down', async ({ page, r
     await expect(page.getByPlaceholder('Description', { exact: true })).toBeInViewport();
     await expect(page.getByPlaceholder('Description', { exact: true })).toHaveValue('Buchung 1');
 
-    await tab(page, '📦 Investments');
+    await tab(page, 'Investments');
     // On a phone the groups start folded
     await page.getByText('No tag', { exact: true }).click();
     await expect(page.getByText('Gerät 12')).toBeVisible();
@@ -48,7 +48,7 @@ test('the form comes into view when editing an entry far down', async ({ page, r
     // Why the other parent or a child with own allowance is not in the owner list
     await expect(page.getByText('Others appear here once they let you manage their money (Settings → Sharing).')).toBeVisible();
 
-    await tab(page, '🧾 Yearly bills');
+    await tab(page, 'Yearly bills');
     await expect(page.getByText('Rechnung 12')).toBeVisible();
     await editLast(page, 'Edit bill');
     await expect(page.getByLabel('Name', { exact: true })).toBeInViewport();

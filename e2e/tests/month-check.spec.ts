@@ -5,9 +5,12 @@ import { call, login, newParent } from './helpers';
 test('month check books the gap of a clearing account', async ({ page, request }) => {
     const parent = await newParent(request);
     const errors = await login(page, parent);
-    // The tab buttons start with their icon; the first one is the accounting side
-    const tabs = page.getByRole('button', { name: /^(🏦|💰|🤝|📦|🧾|🎁|📈|⚙️) / });
-    await expect(tabs.first()).toHaveText('🏦 Accounts');
+    // The app opens on the bookkeeping side, its accounts
+    const areas = page.getByRole('navigation', { name: 'Areas' }).and(page.locator(':visible'));
+    await expect(areas.getByRole('button').first()).toHaveText('📒 Bookkeeping');
+    await expect(areas.getByRole('button', { name: '📒 Bookkeeping' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('navigation', { name: 'Bookkeeping', exact: true }).getByRole('button', { name: 'Accounts' }))
+        .toHaveAttribute('aria-current', 'page');
 
     await page.getByRole('button', { name: '+ Add Account' }).click();
     await page.getByPlaceholder('Account Name').fill('Migros');

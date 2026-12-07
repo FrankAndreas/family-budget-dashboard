@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { API, call, login, newParent } from './helpers';
+import { API, call, login, newParent, tab } from './helpers';
 
 // Invented IBAN (not used by the other specs: IBANs are unique and the database is shared), stores and articles: the
 // repository is public
@@ -45,7 +45,7 @@ test('the Migros export is imported onto its payment', async ({ page, request },
         `${second};${brot};1;0.00;3.50`,
     ].join('\n') + '\n');
 
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await tab(page, 'Settings');
     await page.getByLabel('File to import').setInputFiles(file);
     await expect(page.getByLabel('Payment for receipt 12.09.2026 Filiale Muster')).toContainText('CHF 7.40');
     await expect(page.getByLabel('Account for receipt 20.09.2026 Beispiel Markt')).toHaveValue(account.id);

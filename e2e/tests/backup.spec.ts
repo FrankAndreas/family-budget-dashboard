@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { call, login, newParent } from './helpers';
+import { call, login, newParent, tab } from './helpers';
 
 // The JSON backup holds the user's own accounts only, not those another parent shared for viewing (#17)
 test('backup leaves out view-only shared accounts', async ({ page, request }) => {
@@ -17,7 +17,7 @@ test('backup leaves out view-only shared accounts', async ({ page, request }) =>
     expect((await call(request, mum, 'GET', '/accounts')).map((a: { name: string }) => a.name).sort()).toEqual(['Dad bank', 'Mum bank']);
 
     const errors = await login(page, mum);
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await tab(page, 'Settings');
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: /Backup \(JSON\)/ }).click();
     const backup = JSON.parse(fs.readFileSync(await (await download).path(), 'utf-8'));

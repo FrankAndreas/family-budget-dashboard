@@ -5,7 +5,7 @@ import { call, login, newParent, tab } from './helpers';
 test('a leased car', async ({ page, request }) => {
     const parent = await newParent(request);
     const errors = await login(page, parent);
-    await tab(page, '📦 Investments');
+    await tab(page, 'Investments');
 
     const start = `${new Date().getFullYear()}-01-01`;
     await page.getByRole('button', { name: '+ Add Item' }).click();
@@ -54,7 +54,7 @@ test('a lease that ends soon', async ({ page, request }) => {
     end.setMonth(end.getMonth() + 48);
     const month = end.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
     const errors = await login(page, parent);
-    await tab(page, '📦 Investments');
+    await tab(page, 'Investments');
 
     const card = page.locator('div.rounded-lg', { has: page.getByRole('heading', { name: 'Leasingauto' }) }).last();
     await expect(card).toContainText('lease ends soon');

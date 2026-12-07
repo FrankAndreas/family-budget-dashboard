@@ -17,7 +17,7 @@ test('investments by tag, archived and restored', async ({ page, request }) => {
     await add('Velo', 1500, `${nextYear - 5}-01-01`, 5, mobility.id);
     await add('Ski', 720, `${nextYear - 2}-01-01`, 3);
     const errors = await login(page, parent);
-    await tab(page, '📦 Investments');
+    await tab(page, 'Investments');
 
     const group = page.locator('details', { has: page.getByText(`Mobilität ${parent.name}`) });
     const summary = group.locator('summary');
@@ -59,7 +59,7 @@ test('investments by tag, archived and restored', async ({ page, request }) => {
     await expect(page.getByText(/Archived \(/)).toHaveCount(0);
 
     // Settings says which investments a tag is on before it is deleted
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await tab(page, 'Settings');
     const tags = page.locator('details', { has: page.getByRole('heading', { name: 'Tags' }) });
     await expect(tags.locator('li', { hasText: `Mobilität ${parent.name}` })).toContainText('on 2 investments');
     expect(errors).toEqual([]);
@@ -75,7 +75,7 @@ test('an investment with two tags', async ({ page, request }) => {
     await call(request, parent, 'POST', '/assets',
         { name: 'Velo', price: 2400, purchase_date: '2024-10-01', lifespan_years: 10, owner_id: me, tag_ids: [mobility.id] });
     const errors = await login(page, parent);
-    await tab(page, '📦 Investments');
+    await tab(page, 'Investments');
 
     // The second tag from the form
     const card = page.locator('div.rounded-lg', { has: page.getByRole('heading', { name: 'Velo' }) });
@@ -102,7 +102,7 @@ test('an investment with two tags', async ({ page, request }) => {
 test('several new tags at once', async ({ page, request }) => {
     const parent = await newParent(request);
     const errors = await login(page, parent);
-    await tab(page, '📦 Investments');
+    await tab(page, 'Investments');
     await page.getByRole('button', { name: '+ Add Item' }).click();
     await page.getByLabel('Name', { exact: true }).fill('E-Bike');
     await page.getByLabel('Price', { exact: true }).fill('3600');

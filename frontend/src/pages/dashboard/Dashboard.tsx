@@ -26,6 +26,8 @@ import Inbox from '../../components/Inbox';
 import { useReceiptReading } from '../../receipts';
 import { useFamily } from '../../useFamily';
 import { accessTo, canWrite, dependents } from '../../family';
+import DashboardNav from '../../components/DashboardNav';
+import { areaOf, visibleAreas, type Area, type SubTab } from '../../navigation';
 
 export default function Dashboard() {
     const { t } = useTranslation();
@@ -33,21 +35,11 @@ export default function Dashboard() {
     const { users, shares, reload: reloadFamily } = useFamily();
     const { splits, reload: reloadSplits } = useSplits();
     const { assets, reload: reloadAssets } = useAssets();
-    const [activeTab, setActiveTab] = useState('overview');
+    const [activeTab, setActiveTab] = useState<SubTab | 'settings'>('overview');
+    // The sub-tab each area shows when it is opened again: the one last shown there, while the page is open
+    const [lastTab, setLastTab] = useState<Record<Area, SubTab>>({ bookkeeping: 'overview', budget: 'budgets', purchases: 'wishes' });
     // Photographing a pile of receipts into the inbox (receipt scan)
     const [scanning, setScanning] = useState(false);
-    // On a phone the tab row doesn't fit: a fade with an arrow at its end shows there are more tabs
-    const tabRow = useRef<HTMLDivElement>(null);
-    const [moreTabs, setMoreTabs] = useState(false);
-    const updateMoreTabs = () => {
-        const row = tabRow.current;
-        setMoreTabs(!!row && row.scrollLeft + row.clientWidth < row.scrollWidth - 4);
-    };
-    useEffect(() => {
-        updateMoreTabs();
-        window.addEventListener('resize', updateMoreTabs);
-        return () => window.removeEventListener('resize', updateMoreTabs);
-    }, [user?.role]);
     const [accounts, setAccounts] = useState<Account[]>([]);
     const [categories, setCategories] = useState<Category[]>([]);
     const [selectedAccount, setSelectedAccount] = useState<string | null>(null);
@@ -73,6 +65,7 @@ export default function Dashboard() {
             fetchTransaction<Transaction & { account_id: string }>(booking)
                 .then(found => {
                     setActiveTab('overview');
+                    setLastTab(last => ({ ...last, bookkeeping: 'overview' }));
                     setSelectedAccount(found.account_id);
                     setOpenBookingId(found.id);
                 })
@@ -88,6 +81,7 @@ export default function Dashboard() {
             api.get(`/api/v1/assets/${encodeURIComponent(asset)}`)
                 .then(() => {
                     setActiveTab('investments');
+                    setLastTab(last => ({ ...last, purchases: 'investments' }));
                     setFocusAssetId(asset);
                 })
                 .catch(error => {
@@ -153,29 +147,20 @@ export default function Dashboard() {
     // Sharing costs needs a second parent; until the hub gives one this app, the Common tab would be empty
     const hasOtherParent = users.some(u => u.role === 'PARENT' && u.id !== user?.id && u.is_active !== false);
 
-    const tabs = [
-        'overview', 'budgets', ...(isParent && hasOtherParent ? ['common'] as const : []), ...(isParent ? ['investments', 'bills'] as const : []), 'wishes', 'analytics', 'settings',
-    ] as const;
-    type Tab = typeof tabs[number];
-    const selectTab = (tab: Tab) => {
+    const areas = visibleAreas({ isParent, hasOtherParent });
+    const selectTab = (tab: SubTab | 'settings') => {
         setActiveTab(tab);
-        setMoreOpen(false);
+        if (tab !== 'settings') setLastTab(last => ({ ...last, [areaOf(tab)]: tab }));
         // Other tabs may have changed the family, splits or investments the forms here offer
         reloadFamily();
         reloadSplits();
         reloadAssets();
     };
-    // Phone: a bar at the bottom with the main tabs; with more than five, the rest behind "More"
-    const [moreOpen, setMoreOpen] = useState(false);
-    const main: Tab[] = tabs.length <= 5 ? [...tabs] : tabs.filter(tab => ['overview', 'budgets', 'analytics', 'wishes'].includes(tab));
-    const rest = tabs.filter(tab => !main.includes(tab));
-    // "🏦 Accounts" → the icon above, the name below
-    const split = (tab: Tab) => {
-        const [icon, ...name] = t(`dashboard.tabs.${tab}`).split(' ');
-        return { icon, name: name.join(' ') };
-    };
-    // The tab's title names the tab ("Budgets · Family Budget"), so screen readers and the list of tabs tell them apart
-    const tabName = split(activeTab as Tab).name;
+    // An area whose remembered sub-tab is gone (the second parent left) opens with its first one
+    const lastShown = Object.fromEntries(areas.map(({ area, tabs }) =>
+        [area, tabs.includes(lastTab[area]) ? lastTab[area] : tabs[0]])) as Record<Area, SubTab>;
+    // The page's title names the sub-tab ("Budgets · Family Finances"), so screen readers and the browser's tabs tell them apart
+    const tabName = t(`dashboard.tabs.${activeTab}`);
     const appName = t('common.appName');
     useEffect(() => {
         document.title = `${tabName} · ${appName}`;
@@ -198,6 +183,11 @@ export default function Dashboard() {
                         <span className="sm:hidden text-sm text-muted truncate" data-testid="who">
                             {user?.username} ({user ? t(`common.roles.${user.role}`) : ''})
                         </span>
+                        <button type="button" onClick={() => selectTab('settings')} aria-label={t('dashboard.tabs.settings')}
+                            title={t('dashboard.tabs.settings')} aria-current={activeTab === 'settings' ? 'page' : undefined}
+                            className={`btn-secondary shrink-0 py-1.5 sm:py-[0.6em] ${activeTab === 'settings' ? 'border-accent' : ''}`}>
+                            <span aria-hidden>⚙️</span>
+                        </button>
                         <button onClick={() => void logout()} className="btn-secondary shrink-0 py-1.5 sm:py-[0.6em]">
                             {t('dashboard.logout')}
                         </button>
@@ -205,37 +195,7 @@ export default function Dashboard() {
                 </div>
             </header>
 
-            {/* Tab Navigation */}
-            {/* From tablet width up: the tab row at the top */}
-            <nav aria-label={t('dashboard.tabsLabel')} className="hidden sm:block glass-card p-2 mb-4 sm:mb-6 relative">
-                <div ref={tabRow} onScroll={updateMoreTabs} className="flex gap-2 overflow-x-auto">
-                    {tabs.map(tab => (
-                        <button
-                            key={tab}
-                            type="button"
-                            // The tab shown: said to screen readers, not only by its colour and border
-                            aria-current={activeTab === tab ? 'page' : undefined}
-                            onClick={event => {
-                                event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-                                selectTab(tab);
-                            }}
-                            className={`flex-1 whitespace-nowrap py-2 px-3 sm:py-3 sm:px-4 rounded-lg font-semibold transition-all ${activeTab === tab
-                                ? 'bg-accent/20 text-ink border-2 border-accent'
-                                : 'text-muted hover:bg-surface'
-                                }`}
-                        >
-                            {t(`dashboard.tabs.${tab}`)}
-                        </button>
-                    ))}
-                </div>
-                {moreTabs && (
-                    <button type="button" aria-label={t('dashboard.moreTabs')}
-                        onClick={() => tabRow.current?.scrollBy({ left: tabRow.current.clientWidth * 0.8, behavior: 'smooth' })}
-                        className="absolute right-0 inset-y-0 w-12 rounded-r-2xl flex items-center justify-end pr-2 text-2xl text-ink bg-gradient-to-l from-page via-page/80 to-transparent">
-                        ›
-                    </button>
-                )}
-            </nav>
+            <DashboardNav areas={areas} active={activeTab} lastTab={lastShown} onSelect={selectTab} />
 
             {/* Tab Content (and a failed load above it) */}
             <main>
@@ -331,43 +291,6 @@ export default function Dashboard() {
             )}
             </main>
 
-            {/* Phone: the tabs at the bottom, in reach of the thumb */}
-            <nav aria-label={t('dashboard.tabsLabel')}
-                className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-surface-strong backdrop-blur border-t border-line pb-[env(safe-area-inset-bottom)]">
-                {moreOpen && (
-                    <>
-                        <button type="button" aria-label={t('common.close')} onClick={() => setMoreOpen(false)}
-                            className="fixed inset-0 -z-10 bg-page/40 cursor-default" />
-                        <div className="absolute bottom-full inset-x-0 p-2 bg-surface-strong backdrop-blur-glass border-t border-line grid gap-1">
-                            {rest.map(tab => (
-                                <button key={tab} type="button" onClick={() => selectTab(tab)}
-                                    aria-current={activeTab === tab ? 'page' : undefined}
-                                    className={`text-left px-4 py-3 rounded-lg font-semibold ${activeTab === tab ? 'bg-accent/20 text-ink' : 'text-ink hover:bg-surface-strong'}`}>
-                                    {t(`dashboard.tabs.${tab}`)}
-                                </button>
-                            ))}
-                        </div>
-                    </>
-                )}
-                <div className="flex">
-                    {main.map(tab => (
-                        <button key={tab} type="button" onClick={() => selectTab(tab)} aria-label={t(`dashboard.tabs.${tab}`)}
-                            aria-current={activeTab === tab ? 'page' : undefined}
-                            className={`flex-1 flex flex-col items-center py-2 min-h-14 ${activeTab === tab ? 'text-accent' : 'text-muted'}`}>
-                            <span className="text-xl leading-none" aria-hidden>{split(tab).icon}</span>
-                            <span className="text-[11px] mt-1 font-semibold" aria-hidden>{split(tab).name}</span>
-                        </button>
-                    ))}
-                    {rest.length > 0 && (
-                        <button type="button" onClick={() => setMoreOpen(!moreOpen)} aria-label={t('dashboard.moreTabs')}
-                            aria-expanded={moreOpen}
-                            className={`flex-1 flex flex-col items-center py-2 min-h-14 ${rest.includes(activeTab as Tab) || moreOpen ? 'text-accent' : 'text-muted'}`}>
-                            <span className="text-xl leading-none" aria-hidden>☰</span>
-                            <span className="text-[11px] mt-1 font-semibold" aria-hidden>{t('dashboard.moreTabsShort')}</span>
-                        </button>
-                    )}
-                </div>
-            </nav>
         </div>
     );
 }
