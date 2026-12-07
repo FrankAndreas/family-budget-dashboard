@@ -12,15 +12,15 @@ async function twoParents(request: APIRequestContext): Promise<Parent> {
     return parent;
 }
 
-// A child with their own money (Jugendlohn), switched on by the parent
-async function childWithAllowance(request: APIRequestContext): Promise<Parent> {
+// A child with their own money (Jugendlohn), switched on by the parent; their hub id, to take them out again
+async function childWithAllowance(request: APIRequestContext): Promise<{ child: Parent; hubId: number }> {
     const parent = await newParent(request);
     const name = `${parent.name}k`;
-    await addToHub(request, name, 'CHILD');
+    const hubId = await addToHub(request, name, 'CHILD');
     const people = await call(request, parent, 'GET', '/users');
     const kid = people.find((p: { username: string }) => p.username === name);
     await call(request, parent, 'PUT', `/users/${kid.id}`, { has_allowance: true });
-    return hubLogin(request, name);
+    return { child: await hubLogin(request, name), hubId };
 }
 
 test('a parent sees three areas and their sub-tabs', async ({ page, request }) => {
@@ -36,9 +36,18 @@ test('a parent sees three areas and their sub-tabs', async ({ page, request }) =
 });
 
 test('a child with Jugendlohn sees no parent sub-tabs and no single-tab rows', async ({ page, request }) => {
-    // No console check: the dashboard asks for /splits and /assets, which are the parents' (403), already before
-    // this change
-    await login(page, await childWithAllowance(request));
+    const { child, hubId } = await childWithAllowance(request);
+    // The test family is shared: the child leaves it again, so tests counting people don't find them (issue #217)
+    try {
+        await childSeesOwnTabs(page, child);
+    } finally {
+        await giveAccess(request, hubId, false);
+    }
+});
+
+async function childSeesOwnTabs(page: Page, child: Parent) {
+    // Not even asked for the parents' splits and investments (no 403 in the console, issue #214)
+    const errors = await login(page, child);
     await expect(row(page, 'Bookkeeping').getByRole('button')).toHaveText(['Accounts', 'Analytics']);
     await areas(page).getByRole('button', { name: '💰 Budget' }).click();
     await expect(page).toHaveTitle('Budgets · Family Finances');
@@ -49,7 +58,8 @@ test('a child with Jugendlohn sees no parent sub-tabs and no single-tab rows', a
     for (const name of ['Common', 'Yearly bills', 'Investments']) {
         await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
     }
-});
+    expect(errors).toEqual([]);
+}
 
 test('each area remembers its sub-tab', async ({ page, request }) => {
     await login(page, await newParent(request));
@@ -87,19 +97,59 @@ test('the start view is the person\'s and applies after a reload', async ({ page
 });
 
 test('Common as start view waits for the family, and falls back to Accounts without a second parent', async ({ page, request }) => {
-    const parent = await newParent(request);
-    const second = await addToHub(request, `${parent.name}b`, 'PARENT');
+    const parent = await twoParents(request);
     await call(request, parent, 'PUT', '/me/start-view', { start_view: 'common' });
     const errors = await login(page, parent);
     await expect(page).toHaveTitle('Common · Family Finances');
     await current(page, 'Bookkeeping', 'Common');
 
-    await giveAccess(request, second, false);
+    // The test family is shared, so other tests' parents stay in it: the family list here has only this parent, as
+    // after the second parent left the hub
+    await page.route('**/api/v1/users', async route => {
+        const response = await route.fetch();
+        const people: { username: string }[] = await response.json();
+        await route.fulfill({ response, json: people.filter(person => person.username === parent.name) });
+    });
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Common', exact: true })).toHaveCount(0);
     await expect(page).toHaveTitle('Accounts · Family Finances');
+    await expect(page.getByRole('button', { name: 'Common', exact: true })).toHaveCount(0);
     await current(page, 'Bookkeeping', 'Accounts');
     await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(errors).toEqual([]);
+});
+
+test('Common as start view: nothing shows before the family is there', async ({ page, request }) => {
+    // Issue #216: before, Accounts showed until the family had loaded
+    const parent = await twoParents(request);
+    await call(request, parent, 'PUT', '/me/start-view', { start_view: 'common' });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/api/v1/users', async route => { await held; await route.continue(); });
+    const errors = await login(page, parent);
+    await expect(page.getByRole('heading', { name: 'Family Finances' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Areas' })).toHaveCount(0);
+    // Not even the page's title names Accounts meanwhile
+    await expect(page).not.toHaveTitle(/Accounts/);
+    await expect(page.getByRole('button', { name: 'Accounts', exact: true })).toHaveCount(0);
+    release();
+    await current(page, 'Bookkeeping', 'Common');
+    expect(errors).toEqual([]);
+});
+
+test('after a link from the inventory, the start view\'s area still opens with it', async ({ page, request }) => {
+    // Issue #216: start view Yearly bills, a link to a booking, then Budget opens with Yearly bills, not Budgets
+    const parent = await newParent(request);
+    await call(request, parent, 'PUT', '/me/start-view', { start_view: 'bills' });
+    const account = await call(request, parent, 'POST', '/accounts', { name: 'Haushalt', type: 'BANK' });
+    const categories = await call(request, parent, 'GET', '/categories');
+    const groceries = categories.find((c: { name: string }) => c.name === 'Groceries').id;
+    const booking = await call(request, parent, 'POST', '/transactions',
+        { account_id: account.id, category_id: groceries, amount: 12, description: 'Muster Beck' });
+    const errors = await login(page, parent);
+    await page.goto(`/?booking=${booking.id}`);
+    await expect(page.getByText('Muster Beck')).toBeVisible();
+    await areas(page).getByRole('button', { name: '💰 Budget' }).click();
+    await current(page, 'Budget', 'Yearly bills');
     expect(errors).toEqual([]);
 });
 

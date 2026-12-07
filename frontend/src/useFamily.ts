@@ -8,13 +8,16 @@ export function useFamily() {
     const { user } = useAuth();
     const [users, setUsers] = useState<FamilyUser[]>([]);
     const [shares, setShares] = useState<ShareInfo[]>([]);
+    // The family has been asked for once (also if that failed): until then, "no second parent" isn't known yet
+    const [loaded, setLoaded] = useState(false);
     // Bumped to load the family again after a change
     const [version, setVersion] = useState(0);
 
     useEffect(() => {
         api.get('/api/v1/users')
             .then(response => setUsers(response.data))
-            .catch(error => console.error('Failed to load family members', error));
+            .catch(error => console.error('Failed to load family members', error))
+            .finally(() => setLoaded(true));
         api.get('/api/v1/shares')
             .then(response => setShares(response.data))
             .catch(error => console.error('Failed to load shares', error));
@@ -27,5 +30,5 @@ export function useFamily() {
         () => (user && users.length > 0 ? buildScopes(user, users, shares) : []),
         [user, users, shares]
     );
-    return { users, scopes, shares, reload };
+    return { users, scopes, shares, reload, loaded };
 }

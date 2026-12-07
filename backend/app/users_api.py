@@ -22,7 +22,11 @@ def read_users(
     if is_parent(current_user):
         token, _ = auth.request_token(request)
         try:
-            hub_people.refresh(db, token or "", force=True)
+            if not hub_people.refresh(db, token or "", force=True):
+                # Another request's refresh is running (the page asks twice at once): its list, not the one kept
+                # here, which may still have someone the hub removed (issue #217)
+                hub_people.wait_for_running(hub.TIMEOUT_SECONDS)
+                db.expire_all()
         except hub.HubUnavailable:
             raise messages.CodedError(503, "hub_unavailable") from None
     people = db.query(crud.models.User).filter(crud.models.User.is_active.is_(True)).all()
