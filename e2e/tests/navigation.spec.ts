@@ -162,6 +162,8 @@ for (const width of [390, 360]) test.describe(`in German at ${width} px`, () => 
             const box = (await button.boundingBox())!;
             expect(box.x).toBeGreaterThanOrEqual(0);
             expect(box.x + box.width).toBeLessThanOrEqual(width);
+            // The whole label is shown, not cut off
+            expect(await button.evaluate(b => b.scrollWidth <= b.clientWidth)).toBe(true);
         }
         const header = page.locator('header');
         expect((await header.boundingBox())!.height).toBeLessThan(80);
