@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { addToHub, call, giveAccess, hubLogin, login, newParent, tab, type Parent } from './helpers';
+import { addToHub, call, giveAccess, hubLogin, login, newParent, setHubLanguage, tab, type Parent } from './helpers';
 
 // Three areas instead of eight tabs (design 2026-12-07): Bookkeeping, Budget, Purchases, each with its sub-tabs
 
@@ -145,5 +145,30 @@ test.describe('on a phone', () => {
         await tab(page, 'Common');
         await expect(page.getByRole('heading', { name: 'Common budget' })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    });
+});
+
+// German is the longer language: the header and the sub-tab row must fit small phones too (final review 2026-12-07)
+for (const width of [390, 360]) test.describe(`in German at ${width} px`, () => {
+    test.use({ viewport: { width, height: 800 }, hasTouch: true });
+
+    test('the header and the sub-tab row fit', async ({ page, request }) => {
+        const parent = await twoParents(request);
+        await setHubLanguage(request, parent, 'de');
+        await login(page, parent);
+        const subTabs = row(page, 'Buchhaltung').getByRole('button');
+        await expect(subTabs).toHaveText(['Konten', 'Auswertungen', 'Gemeinsam']);
+        for (const button of await subTabs.all()) {
+            const box = (await button.boundingBox())!;
+            expect(box.x).toBeGreaterThanOrEqual(0);
+            expect(box.x + box.width).toBeLessThanOrEqual(width);
+        }
+        const header = page.locator('header');
+        expect((await header.boundingBox())!.height).toBeLessThan(80);
+        for (const name of ['Einstellungen', 'Abmelden']) {
+            const box = (await header.getByRole('button', { name, exact: true }).boundingBox())!;
+            expect(box.x + box.width).toBeLessThanOrEqual(width);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     });
 });
