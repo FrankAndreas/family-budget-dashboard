@@ -334,7 +334,13 @@ sudo docker tag ghcr.io/frankandreas/family-budget-dashboard/frontend:previous g
 # 2. Restore the database from the backup taken right before the update
 #    (the new version may have changed it). Changes made since the update are lost.
 sudo docker stop budget-backend
-sudo sh -c 'gunzip -c db-backups/budget-YYYYMMDD-HHMMSS.sqlite.gz > data/budget.db'
+#    The backup is unpacked next to the database and replaces it only if it is whole: after an
+#    error from gunzip the database is as it was; take an older backup then. Files that a killed
+#    container left beside the database go too: SQLite would apply them to the restored one.
+sudo sh -c 'cp -p data/budget.db data/restored.db &&
+    gunzip -c db-backups/budget-YYYYMMDD-HHMMSS.sqlite.gz > data/restored.db &&
+    rm -f data/budget.db-journal data/budget.db-wal data/budget.db-shm &&
+    mv data/restored.db data/budget.db'
 
 # 3. Start the previous version
 sudo docker-compose up -d backend frontend
