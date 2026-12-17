@@ -137,7 +137,7 @@ jobs:
           retention-days: 7
 
   # Browser tests: Playwright starts the backend (fresh SQLite database), the frontend and the family hub the logins
-  # come from itself (e2e/)
+  # come from (its published image) itself (e2e/)
   e2e-test:
     name: Browser Tests
     runs-on: ubuntu-latest
@@ -181,6 +181,7 @@ jobs:
 
       - name: Pull the hub's image
         run: docker pull "${HUB_IMAGE:-ghcr.io/frankandreas/family-hub/backend:latest}"
+
       - name: Run browser tests
         run: |
           cd e2e

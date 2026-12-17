@@ -6,7 +6,7 @@ const configured = process.env.E2E_PYTHON ?? 'python3';
 export const PYTHON = configured.includes('/') ? path.resolve(configured) : configured;
 
 export const API = 'http://localhost:8100/api/v1';
-// The family hub the app logs in through (a real one, from a family-hub checkout: playwright.config.ts)
+// The family hub the app logs in through (a real one, from the hub's image: playwright.config.ts)
 export const HUB = 'http://localhost:8120';
 // The hub takes changes only with its own header (its security review 2026-10-30)
 const HUB_HEADERS = { 'X-Requested-With': 'hub' };
