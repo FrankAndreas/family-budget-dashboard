@@ -3,8 +3,8 @@
 End-to-end tests with [Playwright](https://playwright.dev): a real browser against the real backend and frontend.
 
 Playwright starts them itself (`playwright.config.ts`):
-- the family hub's backend on port 8120 (logins), from a family-hub checkout (`HUB_DIR`, default next to this
-  repository), with a fresh database in `e2e/.tmp/hub/` and the Admin PIN 1111;
+- the family hub's backend on port 8120 (logins), from its Docker image (`HUB_IMAGE`, default
+  `ghcr.io/frankandreas/family-hub/backend:latest`; `docker pull` it for a newer hub), with a fresh database in `e2e/.tmp/hub/` and the Admin PIN 1111;
 - the backend on port 8100, with a fresh SQLite database in `e2e/.tmp/`, logging in through that hub;
 - the frontend with Vite on port 3100, forwarding `/api` to the backend.
 
@@ -27,8 +27,7 @@ Then, in `e2e/`:
 E2E_PYTHON=../.venv-e2e/bin/python npm test
 ```
 
-`E2E_PYTHON` is any Python 3.11+ with the backend's packages (default: `python3`); `HUB_PYTHON` one with the hub's
-packages (default: `E2E_PYTHON`), e.g. `HUB_PYTHON=../../family-hub/venv/bin/python`.
+`E2E_PYTHON` is any Python 3.11+ with the backend's packages (default: `python3`).
 
 - `npx playwright test wishes`: one file.
 - `npx playwright test --headed`: watch the browser.

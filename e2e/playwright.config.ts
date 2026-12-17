@@ -4,15 +4,26 @@ import { PYTHON as python } from './tests/helpers';
 
 // The tests start their own backend (fresh SQLite database) and frontend on ports of their own, so a dev server on
 // 8000/3000 and its data are never touched; logins come from a real family hub (Admin PIN 1111) on its own port too.
-// E2E_PYTHON: the Python with the backend's packages. HUB_DIR: a family-hub checkout (default: next to this repo);
-// HUB_PYTHON: the Python with the hub's packages (default: E2E_PYTHON).
+// E2E_PYTHON: the Python with the backend's packages. The hub runs from its Docker image (HUB_IMAGE, default
+// ghcr.io/frankandreas/family-hub/backend:latest; `docker pull` it for a newer hub), on the host network.
 export const BACKEND = 'http://localhost:8100';
 export const FRONTEND = 'http://localhost:3100';
 export const HUB = 'http://localhost:8120';
 const database = path.resolve(__dirname, '.tmp', 'e2e.db');
 const hubData = path.resolve(__dirname, '.tmp', 'hub');
-const hubDir = path.resolve(process.env.HUB_DIR ?? path.join(__dirname, '..', '..', 'family-hub'));
-const hubPython = process.env.HUB_PYTHON ? path.resolve(process.env.HUB_PYTHON) : python;
+const hubImage = process.env.HUB_IMAGE || 'ghcr.io/frankandreas/family-hub/backend:latest';
+const hubContainer = 'budget-e2e-hub';
+const hubEnv: Record<string, string> = {
+    DATABASE_URL: `sqlite:///${hubData}/hub.db`,
+    DATA_DIR: hubData,
+    INITIAL_ADMIN_PIN: '1111',
+    DEFAULT_LANGUAGE: 'en',
+    // Plain http in the tests: a Secure cookie would never come back
+    COOKIE_INSECURE: '1',
+};
+const hubCommand = `docker rm -f ${hubContainer} >/dev/null 2>&1; rm -rf "${hubData}" && mkdir -p "${hubData}" && exec docker run --rm `
+    + `--name ${hubContainer} --network host --user "$(id -u):$(id -g)" -v "${hubData}:${hubData}" `
+    + Object.keys(hubEnv).map(name => `-e ${name} `).join('') + `${hubImage} serve --port 8120`;
 
 export default defineConfig({
     testDir: './tests',
@@ -32,19 +43,13 @@ export default defineConfig({
     webServer: [
         {
             // The family hub: people, PINs and the login
-            command: `rm -rf "${hubData}" && mkdir -p "${hubData}" && "${hubPython}" -m uvicorn app.main:app --port 8120`,
-            cwd: path.join(hubDir, 'backend'),
+            command: hubCommand,
+            cwd: __dirname,
             url: `${HUB}/health`,
-            env: {
-                DATABASE_URL: `sqlite:///${hubData}/hub.db`,
-                DATA_DIR: hubData,
-                INITIAL_ADMIN_PIN: '1111',
-                DEFAULT_LANGUAGE: 'en',
-                // Plain http in the tests: a Secure cookie would never come back
-                COOKIE_INSECURE: '1',
-            },
+            env: hubEnv,
+            gracefulShutdown: { signal: 'SIGTERM' as const, timeout: 10_000 },
             reuseExistingServer: false,
-            timeout: 60_000,
+            timeout: 120_000,
         },
         {
             command: `mkdir -p "${path.dirname(database)}" && rm -f "${database}" && "${python}" -m uvicorn app.main:app --port 8100`,
