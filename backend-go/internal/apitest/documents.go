@@ -235,3 +235,16 @@ func Mail(text, html string, attached []byte) []byte {
 	}
 	return []byte(headers + body)
 }
+
+// Labeled is a PNG of 2400×1200 that differs with its text (files.image_png(text)).
+func Labeled(text string) []byte {
+	img := canvas(2400, 1200)
+	for i, b := range []byte(text) {
+		draw.Draw(img, image.Rect(30+i*20, 600, 40+i*20, 600+int(b)), image.NewUniform(color.Black), image.Point{}, draw.Src)
+	}
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		panic(err) // writing to memory
+	}
+	return out.Bytes()
+}

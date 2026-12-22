@@ -7,8 +7,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"errors"
-	"io"
-	"mime"
 	"slices"
 	"strconv"
 	"strings"
@@ -56,6 +54,17 @@ func (p *Part) Header(name string) string {
 	return decodeHeader(v)
 }
 
+// Values are all headers of this name as they stand, unfolded and not decoded.
+func (p *Part) Values(name string) []string {
+	var out []string
+	for _, h := range p.headers {
+		if strings.EqualFold(h.name, name) {
+			out = append(out, h.value)
+		}
+	}
+	return out
+}
+
 // ContentType is the part's type, "maintype/subtype" in lower case (get_content_type).
 func (p *Part) ContentType() string { return p.kind }
 
@@ -91,23 +100,29 @@ func parse(raw []byte, depth int, kind string, left *int) *Part {
 			rest = after
 			break
 		}
-		if (trimmed[0] == ' ' || trimmed[0] == '\t') && len(p.headers) > 0 {
-			folded = append(folded, string(trimmed))
+		if trimmed[0] == ' ' || trimmed[0] == '\t' {
+			// Before the first header it continues nothing: left out
+			if len(p.headers) > 0 {
+				folded = append(folded, string(trimmed))
+			}
 			rest = after
 			continue
 		}
 		// A mailbox's envelope line is no header
-		if len(p.headers) == 0 && bytes.HasPrefix(trimmed, []byte("From ")) {
+		if bytes.HasPrefix(trimmed, []byte("From ")) {
 			rest = after
 			continue
 		}
 		colon := bytes.IndexByte(trimmed, ':')
-		if colon <= 0 || bytes.ContainsAny(trimmed[:colon], " \t") {
+		if colon < 0 || !headerName(trimmed[:colon]) {
 			// Not a header: the body starts here
 			break
 		}
-		finish()
-		p.headers = append(p.headers, header{string(trimmed[:colon]), strings.TrimLeft(string(trimmed[colon+1:]), " \t")})
+		// A line without a name is left out
+		if colon > 0 {
+			finish()
+			p.headers = append(p.headers, header{string(trimmed[:colon]), strings.TrimLeft(string(trimmed[colon+1:]), " \t")})
+		}
 		rest = after
 	}
 	finish()
@@ -139,10 +154,19 @@ func parse(raw []byte, depth int, kind string, left *int) *Part {
 	return p
 }
 
+// headerName: printable ASCII without blanks, as Python's parser takes it.
+func headerName(name []byte) bool {
+	return !slices.ContainsFunc(name, func(c byte) bool { return c < 0x21 || c > 0x7e })
+}
+
+// nextLine splits after the first line end: CR LF, LF or a CR alone (Python's universal newlines).
 func nextLine(b []byte) (line, rest []byte) {
-	i := bytes.IndexByte(b, '\n')
+	i := bytes.IndexAny(b, "\r\n")
 	if i < 0 {
 		return b, nil
+	}
+	if b[i] == '\r' && i+1 < len(b) && b[i+1] == '\n' {
+		i++
 	}
 	return b[:i+1], b[i+1:]
 }
@@ -320,23 +344,6 @@ func unquote(v string) string {
 	return v
 }
 
-var wordDecoder = &mime.WordDecoder{CharsetReader: func(charset string, input io.Reader) (io.Reader, error) {
-	raw, err := io.ReadAll(input)
-	if err != nil {
-		return nil, err
-	}
-	text, err := decodeCharset(raw, charset)
-	return strings.NewReader(text), err
-}}
-
-// decodeHeader is a header's text: unfolded already, encoded words decoded, bytes that are no UTF-8 as U+FFFD.
-func decodeHeader(v string) string {
-	if decoded, err := wordDecoder.DecodeHeader(v); err == nil {
-		v = decoded
-	}
-	return strings.ToValidUTF8(v, "\uFFFD")
-}
-
 // disposition is get_content_disposition: the value before the ";", in lower case.
 func (p *Part) disposition() string {
 	v, ok := p.get("Content-Disposition")
@@ -353,8 +360,10 @@ func (p *Part) Attached() bool { return p.disposition() == "attachment" }
 // Filename is the part's file name, "" for none.
 func (p *Part) Filename() string {
 	if v, ok := p.get("Content-Disposition"); ok {
-		if _, ps := parseParams(v); ps["filename"] != "" {
-			return decodeHeader(ps["filename"])
+		// An empty one counts too: the Content-Type's name is only asked without a filename
+		_, ps := parseParams(v)
+		if name, named := ps["filename"]; named {
+			return decodeHeader(name)
 		}
 	}
 	return decodeHeader(p.params["name"])

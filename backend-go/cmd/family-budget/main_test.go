@@ -528,7 +528,8 @@ func TestStartSeedsANewDatabase(t *testing.T) {
 	}
 }
 
-// As main.py: the receipt files' sweep runs at the start.
+// As main.py: the sweeps of the receipt files and of the inbox run at the start, and a reading cut off by a stop is
+// taken up again.
 func TestStartSweepsTheAttachments(t *testing.T) {
 	url := environment(t)
 	captureLog(t)
@@ -538,13 +539,22 @@ func TestStartSweepsTheAttachments(t *testing.T) {
 		('old', 'x', 'image/png', 1, 'x', '2020-01-01 00:00:00.000000')`); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := conn.Exec(`INSERT INTO inbox_photos (id, taken_at, size, sha256, read_state) VALUES
+		('waiting', '2020-01-01 00:00:00.000000', 1, 'x', 'reading')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(`INSERT INTO inbox_mails (id, from_addr, subject, received_at, message_id,
+		attachment_names, size, sha256) VALUES
+		('stale', 'mum@example.ch', 's', '2020-01-01 00:00:00.000000', '<1@example.ch>', '[]', 1, 'y')`); err != nil {
+		t.Fatal(err)
+	}
 	conn.Close()
 	folder := filepath.Join(filepath.Dir(strings.TrimPrefix(url, "sqlite:///")), "attachments")
 	if err := os.MkdirAll(filepath.Join(folder, "inbox"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	long := time.Now().Add(-48 * time.Hour)
-	for _, name := range []string{"old", "orphan", "inbox/waiting"} {
+	for _, name := range []string{"old", "orphan", "inbox/waiting", "inbox/stale", "inbox/orphan"} {
 		path := filepath.Join(folder, name)
 		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
 			t.Fatal(err)
@@ -558,7 +568,14 @@ func TestStartSweepsTheAttachments(t *testing.T) {
 	if err := opened(t, url).QueryRow("SELECT count(*) FROM attachments").Scan(&rows); err != nil || rows != 0 {
 		t.Error(rows, err)
 	}
-	for name, gone := range map[string]bool{"old": true, "orphan": true, "inbox/waiting": false} {
+	var state string
+	err := opened(t, url).QueryRow("SELECT read_state FROM inbox_photos").Scan(&state)
+	if err != nil || state != "waiting" {
+		t.Error(state, err)
+	}
+	for name, gone := range map[string]bool{
+		"old": true, "orphan": true, "inbox/waiting": false, "inbox/stale": true, "inbox/orphan": true,
+	} {
 		if _, err := os.Stat(filepath.Join(folder, name)); os.IsNotExist(err) != gone {
 			t.Error(name, err)
 		}

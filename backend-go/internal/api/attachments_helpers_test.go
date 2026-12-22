@@ -23,6 +23,11 @@ func sweep(w *apitest.World) int {
 	return n
 }
 
+// files are the receipt folder's.
+func files(w *apitest.World) attachments.Files {
+	return attachments.Files{Dir: w.Settings.AttachmentsDir}
+}
+
 // writeFile puts a file into the receipt folder (or beside it, with "../"), past the app.
 func writeFile(w *apitest.World, name string, data []byte) {
 	w.T.Helper()

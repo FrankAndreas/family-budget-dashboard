@@ -38,7 +38,8 @@ from pydantic import TypeAdapter  # noqa: E402
 from python_multipart.multipart import parse_options_header  # noqa: E402
 from app import bank_csv, crud, database, emails, emails_api, finance, i18n, messages, models, money, names  # noqa: E402
 from app import privacy, reports  # noqa: E402
-from app import ask_api, attachments, categories_api, ibans, receipt_ai, receipt_files, rule_presets, schemas  # noqa: E402
+from app import ask_api, attachments, categories_api, ibans, inbox, receipt_ai, receipt_files, rule_presets  # noqa: E402
+from app import schemas  # noqa: E402
 from app import spending_ask  # noqa: E402
 from app import items as item_rules, month_check, reconcile, users_api  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
@@ -780,6 +781,122 @@ def drafts():
     rng = random.Random(17)
     values = [0.0, -0.0, 4.0, 3.5, 83.4, -2.0, 0.01, 1e-05, 1e16, 123456789.12, *amounts_like(rng, 20)]
     return {"drafts": found, "numbers": [{"in": v, "text": json.dumps(v)} for v in values]}
+
+
+# From headers, each a mail of its own. Those the Go backend reads more strictly are named in its test.
+FROM_HEADERS = [
+    "mum@example.ch", "<mum@example.ch>", "Mum <MUM@Example.ch>", "  Mum   <mum@example.ch>  ", '"Mum" <mum@example.ch>',
+    '"Muster, Max" <a@example.ch>', "Muster, Max <a@example.ch>", "a@example.ch, c@example.ch", "a@example.ch,",
+    ",a@example.ch", "Max M. Muster <a@example.ch>", "Dr. med. Muster <a@example.ch>", "(privat) a@example.ch (Max)",
+    "a@example.ch (Max, Muster)", "Zo\u00eb Beispiel <a@example.ch>", "O'Neil <a@example.ch>", "Max | Shop <a@example.ch>",
+    "=?utf-8?q?Muster,_Max?= <a@example.ch>", "=?utf-8?b?TWF4IE11c3Rlcg==?= <a@example.ch>",
+    "=?x-unknown?q?M=FC?= <a@example.ch>", "=?utf-8?q?=3Cevil=40x.ch=3E?= <a@example.ch>",
+    '"=?utf-8?q?Max?=" <a@example.ch>', '"evil@x.ch" <a@example.ch>', '"a \\" <evil@x.ch>" <a@example.ch>',
+    "Max <a@example.ch>\n (folded)", "Max\n <a@example.ch>", "a+x@example.ch", "a..b@example.ch",
+    "\u00e4@b\u00fccher.ch", "A.B@Example.CH", "", "x", "undisclosed-recipients:;", "Max <>",
+    # Read more strictly by Go
+    "a@example.ch <c@example.ch>", "Max <a@example.ch> <c@example.ch>", "<a@example.ch> x", "Max@Muster <a@example.ch>",
+    "Max @ Shop <a@example.ch>", "group: a@example.ch;", "a@example.ch;", "a@example.ch>", "<a@example.ch",
+    "a@example.ch\\", "Name: <a@example.ch>", "a @ example.ch", '"a b"@example.ch', "a@[1.2.3.4]",
+    "Max [Privat] <a@example.ch>", "=?utf-8?b?YUBiLmNo?=, a@example.ch", '"x@evil.ch", a@example.ch',
+    "=?utf-8?q?=3E <a@example.ch>",
+    # Read by neither
+    "a@example.ch.", "a@.example.ch", "a@example..ch",
+]
+
+SUBJECTS = [
+    "WG: Ihre Bestellung", "=?utf-8?q?Z=C3=BCrich?= =?utf-8?q?_und?=", "=?utf-8?b?UmVjaG51bmc=?= Nr. 5",
+    "=?iso-8859-1?q?Gr=FC=DFe?=", "=?x-unknown?q?Gr=FC?= end", "=?utf-8?q?bad=FF?=", "a=?utf-8?q?x?=b",
+    "(=?utf-8?q?x?=)", "Z\u00fcrich roh", "=?utf-8?q?a?=  b   =?utf-8?q?c?=", "a\n  folded\n\tmore", "", "   ",
+    "x" * 400, "\u00e4" * 400, "=?utf-8?q?a b?=", "=?UTF-8*de?q?x?=", "\ufffd x", "=?utf-8?q?x?==?utf-8?q?y?=",
+    "=?cp850?q?=81?=", "=?unknown-8bit?q?=C3=BC?=", "=??q?x?=", "=?utf-8?x?abc?=", "=?utf-8?q?=C3?=",
+    "=?windows-1252?q?=80_5.-?=", "=?us-ascii?q?=C3=BC?=", "?= =? =?utf-8?q? a", "=?utf-8?q?a?= ",
+]
+
+DATES = [
+    "Thu, 22 Oct 2026 18:30:00 +0200", "22 Oct 2026 18:30 -0000", "Thu,22 Oct 26 18.30.00 GMT", "not a date",
+    "31 Feb 2026 10:00 +0100", "22 Oct 2026 18:30:00 +9999", "22-Oct-2026 18:30:00 +0100", "Thu Oct 22 18:30:00 2026",
+    "22 October 2026 18:30:00 CEST", "22 Oct 2026 18:30:00 (CEST)", "Do, 22 Okt 2026 18:30:00 +0200",
+    "22 Oct 2026 24:00:00 +0200", "1 Jan 0001 00:00 +0100", "22 Oct 2026 18:30:00", "Oct 22 2026 18:30:00 EDT",
+    "22 Oct 99 18:30:00 -0500", "Thursday, 22-Oct-26 18:30:00 GMT", "22 Oct 2026", "", "1 Jan 2026 0:0 +0560",
+]
+
+PART_HEADERS = [
+    'Content-Disposition: attachment; filename="a b.pdf"',
+    "Content-Disposition: attachment; filename*=utf-8''Quittung%20Z%C3%BCrich.pdf",
+    'Content-Disposition: attachment; filename="=?utf-8?q?Z=C3=BC.pdf?="',
+    'Content-Disposition: inline; filename*0="abc"; filename*1="def.pdf"', 'Content-Type: application/pdf; name="n.pdf"',
+    'Content-Disposition: attachment; filename="Z\u00fc.pdf"', 'Content-Disposition: attachment; filename=""',
+    'Content-Type: image/png; name="n.png"\nContent-Disposition: attachment; filename=""',
+    'Content-Disposition: attachment; filename="  x.pdf  "',
+    'Content-Disposition: attachment; filename="=?utf-8?q?a?= =?utf-8?q?b?="',
+    'Content-Disposition: attachment; filename="x/../y.pdf"',
+    'Content-Disposition: attachment; filename="' + "l" * 300 + '.pdf"',
+]
+
+
+def nested_mail():
+    """A forwarded mail with a mail inside it, both with attachments."""
+    inner = (
+        "Content-Type: message/rfc822\nContent-Disposition: attachment; filename=\"alt.eml\"\n\n"
+        "From: shop@example.ch\nSubject: innen\nContent-Type: multipart/mixed; boundary=C\n\n"
+        "--C\nContent-Type: application/pdf; name=innen.pdf\n\nx\n--C--\n"
+    )
+    related = (
+        "Content-Type: multipart/related; boundary=D\n\n"
+        "--D\nContent-Type: text/html\n\n<p>Hallo</p>\n"
+        "--D\nContent-Type: image/png\nContent-Disposition: inline; filename=logo.png\n\nx\n--D--\n"
+    )
+    return (
+        "From: mum@example.ch\nSubject: WG\nContent-Type: multipart/mixed; boundary=B\n\n"
+        f"--B\n{inner}\n--B\n{related}\n--B--\n"
+    ).encode()
+
+
+@table("inbox/testdata/summaries.json")
+def mail_summaries():
+    """inbox.summary of invented mails: what is listed of a mail, and whom it is from."""
+    raws = [(f"from {value!r}", f"From: {value}\nSubject: s\n\nbody\n".encode()) for value in FROM_HEADERS]
+    raws += [(f"subject {v!r}", f"From: a@example.ch\nSubject: {v}\n\n".encode()) for v in SUBJECTS]
+    raws += [(f"date {v!r}", f"From: a@example.ch\nDate: {v}\n\n".encode()) for v in DATES]
+    raws += [
+        (f"id {v!r}", f"From: a@example.ch\nMessage-ID: {v}\n\n".encode())
+        for v in ["<a@b>", "  <a@b>  ", "a@b", "<a@b> (c)", "=?utf-8?q?x?=", "", "<" + "i" * 400 + "@b>"]
+    ]
+    raws += [
+        (f"part {v!r}", f"From: a@b\nContent-Type: multipart/mixed; boundary=B\n\n--B\n{v}\n\nx\n--B--\n".encode())
+        for v in PART_HEADERS
+    ]
+    raws += [
+        ("nested", nested_mail()),
+        ("two From headers", b"From: a@example.ch\nFrom: c@example.ch\n\n"),
+        ("the same From twice", b"From: a@example.ch\nFrom: a@example.ch\n\n"),
+        ("a From with no address beside one", b"From: a@example.ch\nFrom: junk\n\n"),
+        ("no From", b"Subject: x\n\n"),
+        ("lines ending in CR", b"From: a@example.ch\rSubject: cr\rFrom: c@example.ch\r\rbody"),
+        ("lines ending in CR LF", b"From: a@example.ch\r\nSubject: crlf\r\n\r\nbody"),
+        ("a header with an umlaut ends them", "Subject: x\nS\u00fcb: y\nFrom: a@example.ch\n\n".encode()),
+        ("a line that is no header", b"Subject: x\nbroken line\nFrom: a@example.ch\n\n"),
+        ("lines left out", b" continued\nSubject: x\n:foo\nFrom mid\nFrom: a@example.ch\n\n"),
+        ("bytes that are no UTF-8", b"From: M\xfcller <a@example.ch>\nSubject: Z\xfcrich \xff\xfe\n\n"),
+        ("a message as the body", b"Content-Type: message/rfc822\n\nContent-Disposition: attachment; filename=in.pdf\n\n"),
+        ("empty", b""),
+    ]
+    cases = []
+    for name, raw in raws:
+        found = inbox.summary(raw)
+        cases.append(
+            {
+                "name": name,
+                "raw": base64.b64encode(raw).decode(),
+                "from": found.from_addrs,
+                "subject": found.subject,
+                "sent": found.sent_at and found.sent_at.isoformat(),
+                "message_id": found.message_id,
+                "attachments": found.attachment_names,
+            }
+        )
+    return {"mails": cases}
 
 
 def empty_session():

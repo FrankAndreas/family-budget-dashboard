@@ -25,6 +25,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/config"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/inbox"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pdf"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/seed"
 )
@@ -93,7 +94,18 @@ func serve(ctx context.Context, args []string) error {
 	if _, err := files.Sweep(ctx, time.Now()); err != nil {
 		return fmt.Errorf("sweeping the receipt files: %w", err)
 	}
+	// Receipt mails nobody released go after 30 days (issue #57)
+	mails := inbox.Service{DB: conn, Files: files.Files}
+	if _, err := mails.Sweep(ctx, time.Now()); err != nil {
+		return fmt.Errorf("sweeping the receipt inbox: %w", err)
+	}
 	client := api.NewHubClient()
+	deps := api.Deps{DB: conn, Settings: settings, Hub: client}
+	deps.Scans = api.NewScans(deps)
+	// Scanned receipts whose reading a stop cut off are read again
+	if err := deps.Scans.Resume(ctx); err != nil {
+		return fmt.Errorf("resuming the scanned receipts: %w", err)
+	}
 	settings.LogSummary(client)
 	// The daily work ends with the context, and so when serve fails
 	ctx, stop := context.WithCancel(ctx)
@@ -102,12 +114,26 @@ func serve(ctx context.Context, args []string) error {
 		if _, err := files.Sweep(ctx, time.Now()); err != nil {
 			slog.Error("Sweeping the receipt files failed", "error", err)
 		}
+		if _, err := mails.Sweep(ctx, time.Now()); err != nil {
+			slog.Error("Sweeping the receipt inbox failed", "error", err)
+		}
 	})
+	// The scanned receipts are read now, every 15 minutes and after an upload, until the stop
+	deps.Scans.Start(ctx)
+	read := make(chan struct{})
 	a := &app{
-		conn: conn, handler: api.New(api.Deps{DB: conn, Settings: settings, Hub: client}),
-		background: []<-chan struct{}{daily},
+		conn: conn, handler: api.New(deps),
+		background: []<-chan struct{}{daily, read},
+		// The reader first: a photo in work is left as it is, not marked failed by what stops under it.
 		// Poppler's tools don't outlive the app
-		stop: pdf.Default.Stop,
+		stop: func() {
+			deps.Scans.Cancel()
+			pdf.Default.Stop()
+			go func() {
+				deps.Scans.Wait()
+				close(read)
+			}()
+		},
 	}
 	return a.serve(ctx, listener, stopWithin)
 }

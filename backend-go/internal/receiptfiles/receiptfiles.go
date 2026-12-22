@@ -177,3 +177,17 @@ func mailParts(ctx context.Context, data []byte) ([]ai.Part, error) {
 	}
 	return textPart(ctx, text, false)
 }
+
+// thumbOptions are the list's thumbnails: shown at about 50 px; 160 is sharp on a phone's screen too.
+var thumbOptions = func() pictures.Options {
+	o := pictureOptions
+	o.Edge, o.Quality = o.ThumbEdge, o.ThumbQuality
+	return o
+}()
+
+// Thumbnail is a small upright copy of a photo, as JPEG. It waits its turn: one picture is worked on at a time.
+func Thumbnail(ctx context.Context, data []byte) ([]byte, error) {
+	defer memtrim.Soon()
+	picture, err := pictures.Process(ctx, data, thumbOptions)
+	return picture.Content, err
+}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -31,6 +32,8 @@ func (u *uploadRequest) Resolve(ctx huma.Context) []error {
 type uploadedFile struct {
 	name string
 	data []byte // at most attachments.MaxBytes + 1
+	// fields are the form's other fields that were asked for: nil for one that came as a file
+	fields map[string]*string
 }
 
 // maxField is Starlette's limit of a form's field that is no file.
@@ -46,7 +49,7 @@ func badForm(text string) error { return apierr.New(http.StatusBadRequest, text)
 
 // readUpload reads the request's form. The file is kept in memory once. However it ends, the memory is given back a
 // moment after (also for the routes that use it next: an upload of any of them is large).
-func readUpload(r *http.Request) (file uploadedFile, err error) {
+func readUpload(r *http.Request, fields ...string) (file uploadedFile, err error) {
 	defer giveMemoryBack()
 	missing := formRefused("missing", "Field required")
 	kind, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
@@ -62,6 +65,7 @@ func readUpload(r *http.Request) (file uploadedFile, err error) {
 	}
 	// What the parts so far say of "file": nothing, a text, or a file
 	found, isFile := false, false
+	others := map[string]*string{}
 	for {
 		part, err := reader.NextRawPart()
 		if unfinished(err) {
@@ -103,6 +107,13 @@ func readUpload(r *http.Request) (file uploadedFile, err error) {
 			found, isFile = true, hasFile
 			file = uploadedFile{name: filename, data: data.Bytes()}
 		}
+		if slices.Contains(fields, name) {
+			others[name] = nil
+			if !hasFile {
+				text := decoded(data.String())
+				others[name] = &text
+			}
+		}
 	}
 	switch {
 	case !found:
@@ -110,6 +121,7 @@ func readUpload(r *http.Request) (file uploadedFile, err error) {
 	case !isFile:
 		return uploadedFile{}, formRefused("value_error", "Value error, Expected UploadFile, received: <class 'str'>")
 	}
+	file.fields = others
 	return file, nil
 }
 
@@ -169,3 +181,10 @@ func decoded(value string) string {
 
 // giveMemoryBack is memtrim.Soon; a test counts its calls.
 var giveMemoryBack = memtrim.Soon
+
+// formFieldRefused is the 422 of a form's text field that came as a file.
+func formFieldRefused(name string) error {
+	return &apierr.Error{Status: http.StatusUnprocessableEntity, Detail: []apierr.ValidationItem{
+		{Type: "string_type", Loc: []any{"body", name}, Msg: "Input should be a valid string"},
+	}}
+}

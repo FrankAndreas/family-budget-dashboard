@@ -7,6 +7,7 @@ package attachments
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -21,6 +22,19 @@ const orphanAfter = time.Hour
 
 // Files are the files of the folder Dir.
 type Files struct{ Dir string }
+
+// Inbox is the folder of the receipt inbox's waiting mails and photos.
+func (f Files) Inbox() Files { return Files{Dir: filepath.Join(f.Dir, inboxFolder)} }
+
+// Read is the content of the file of an id.
+func (f Files) Read(id string) (data []byte, err error) {
+	file, err := f.Open(id)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)
+}
 
 // path is the file of an attachment's id: a plain name, no path.
 func (f Files) path(id string) (string, error) {
@@ -37,7 +51,7 @@ func (f Files) Write(id string, data []byte) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(f.Dir, 0o777); err != nil {
+	if err := makeFolder(f.Dir); err != nil {
 		return err
 	}
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o666)
@@ -58,6 +72,18 @@ func (f Files) Write(id string, data []byte) (err error) {
 	}
 	// And its name in the folder, which the file's sync does not promise
 	return syncFolder(f.Dir)
+}
+
+// makeFolder makes the folder where it isn't there yet, and its name is on the disk, too: a file in it is only kept if
+// the folder is.
+func makeFolder(dir string) error {
+	if _, err := os.Stat(dir); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		return err
+	}
+	return syncFolder(filepath.Dir(dir))
 }
 
 func syncFolder(dir string) error {
