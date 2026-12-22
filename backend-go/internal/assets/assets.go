@@ -133,6 +133,19 @@ func Get(ctx context.Context, tx *q.Queries, me *auth.User, id string, write boo
 	return asset, err
 }
 
+// Plan is what the investment needs each month (finance.asset_plan). One without price, date or lifespan is a fault.
+func Plan(a q.Asset, today stored.Date) (finance.Plan, error) {
+	if !a.Price.Valid || !a.PurchaseDate.Valid || !a.LifespanYears.Valid {
+		return finance.Plan{}, errors.New("an investment without price, date or lifespan")
+	}
+	return finance.AssetPlan(francs(a.Price), a.PurchaseDate.V, int(a.LifespanYears.Int64), today, lease(a)), nil
+}
+
+// Share is the person's part of an amount divided by these percentages.
+func Share(amount float64, shares finance.Shares, userID string) float64 {
+	return finance.SplitAmount(amount, shares).Of(userID)
+}
+
 // CommonItem is a common cost of a month, with each parent's part.
 type CommonItem struct {
 	ID      string
@@ -149,10 +162,10 @@ func CommonItems(ctx context.Context, tx *q.Queries, today stored.Date) ([]Commo
 	}
 	out := []CommonItem{}
 	for _, a := range rows {
-		if !a.Price.Valid || !a.PurchaseDate.Valid || !a.LifespanYears.Valid {
-			return nil, errors.New("an investment without price, date or lifespan")
+		plan, err := Plan(a, today)
+		if err != nil {
+			return nil, err
 		}
-		plan := finance.AssetPlan(francs(a.Price), a.PurchaseDate.V, int(a.LifespanYears.Int64), today, lease(a))
 		shares, err := ownership.MonthlyShares(ctx, tx, plan.MonthlyLoad, "", a.SplitID.String)
 		if err != nil {
 			return nil, err

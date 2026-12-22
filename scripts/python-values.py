@@ -15,6 +15,7 @@ import random
 import sys
 import tempfile
 import unicodedata
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -1264,6 +1265,363 @@ def removal():
         engine.dispose()
     i18n.set_current(None)
     return {"setup": setup, "tables": tables, "cases": cases}
+
+
+# The export's cells and CSV text (export_api.cell, to_csv)
+@table("export/testdata/cells.json")
+def export_cells():
+    from app import export_api
+
+    def typed(value):
+        if value is None:
+            return ["none", None]
+        if isinstance(value, datetime):
+            return ["time", value.strftime("%Y-%m-%dT%H:%M:%S")]
+        if isinstance(value, date):
+            return ["date", value.isoformat()]
+        return [type(value).__name__, repr(value) if isinstance(value, float) else value]
+
+    rng = random.Random(81)
+    texts = [
+        "", "Coop", "=1+1", "+41 Coop", "-5% Rabatt", "@SUM(A1)", "\tTab", "\rReturn", " =1+1", "'=1+1", "a,b", 'say "so"',
+        "two\nlines", "cr\rinside", "crlf\r\n", " lead", "trail ", "\\.", "semi;colon", "tab\tinside", "Znüni 🚲", "\x0b",
+        "\u2028", "a\x00b", "–5", "−5", "=", '"', ",", "\n",
+    ]
+    values = [None, True, False, 0, -7, 2026, 84.0, 1e16, 1e-5, -0.0, 0.0, -84.3, 915.7, 100000.0, 1 / 3, 1e22, 31040.0]
+    values += amounts_like(rng, 40) + texts
+    values += [date(2026, 10, 14), date(9999, 12, 31), date(1, 1, 1), datetime(2026, 10, 14, 9, 30), datetime(5, 1, 1),
+               datetime(999, 12, 31, 23, 59, 59)]
+    rows = [[rng.choice(texts) for _ in range(rng.choice([1, 2, 3, 6]))] for _ in range(60)]
+    rows += [[""], ["", ""], [" "]]
+    return {
+        "cells": [{"in": typed(v), "out": export_api.cell(v)} for v in values],
+        "csv": [{"row": row, "out": export_api.to_csv(["a", "b"], [row])} for row in rows],
+    }
+
+
+VIEW_TODAY = date(2026, 10, 15)
+
+
+def views_setup():
+    """An invented family with something of everything the reports, budgets, wishes, export and inventory views show."""
+    rng = random.Random(82)
+    out = []
+
+    def row(table_name, **values):
+        columns = ", ".join(f'"{name}"' for name in values)
+        literals = ", ".join(
+            "NULL" if v is None else str(int(v)) if isinstance(v, int) else "'" + v.replace("'", "''") + "'"
+            for v in values.values()
+        )
+        out.append(f"INSERT INTO {table_name} ({columns}) VALUES ({literals})")
+
+    people = [
+        ("admin", "Admin", 1, "PARENT", 1, 0, 1, "en"),
+        ("mum", "mum", 2, "PARENT", 1, 0, 1, "de"),
+        ("dad", "dad", 3, "PARENT", 1, 0, 1, "en"),
+        ("teen", "teen", 4, "CHILD", 1, 0, 1, "de"),
+        ("kim", "Kim", 5, "CHILD", 0, 0, 1, "en"),
+        ("shy", "shy", 6, "CHILD", 1, 1, 1, "en"),
+        ("gone", "gone", 7, "PARENT", 1, 0, 0, "en"),
+    ]
+    for person, name, hub_id, role, allowance, private, active, language in people:
+        row("users", id=person, username=name, hub_id=hub_id, role=role, has_allowance=allowance, privacy_enabled=private,
+            is_active=active, settings=json.dumps({"language": language, "theme": "aurora"}), failed_logins=0,
+            lockouts=0, wrong_pins=0, token_version=0)
+    for ident, owner, grantee, level in [
+        ("sh1", "mum", "admin", "VIEW"), ("sh2", "admin", "mum", "EDIT"), ("sh3", "teen", "dad", "NONE"),
+        ("sh4", "gone", "mum", "EDIT"),
+    ]:
+        row("shares", id=ident, owner_id=owner, grantee_id=grantee, level=level)
+    categories = [
+        ("food", "Groceries", "EXPENSE", None, "GROCERIES"), ("clothes", "Clothing", "EXPENSE", None, "CLOTHING"),
+        ("own", "=Hobby, \"own\"", "EXPENSE", None, None), ("pay", "Salary", "INCOME", None, "SALARY"),
+        ("settle", "Settle up", "TRANSFER", "SETTLE_UP", None), ("unsorted", "Unsorted", "EXPENSE", "UNSORTED", None),
+    ]
+    for ident, name, kind, system, default in categories:
+        row("categories", id=ident, name=name, type=kind, is_global=1, system_key=system, default_key=default)
+    tags = [("velo", "Velo", "🚲"), ("sport", "Sport", None), ("garden", "garden", None), ("odd", "=Odd", "@"),
+            ("spare", "Äpfel", None)]
+    for ident, name, icon in tags:
+        row("tags", id=ident, name=name, icon=icon)
+    halves = {"mum": 50, "dad": 50}
+    thirds = {"mum": 33, "dad": 34, "admin": 33}
+    for ident, name, shares in [("half", "Halves", halves), ("third", "Thirds, all", thirds), ("kids", "-Kids", {"kim": 100})]:
+        row("splits", id=ident, name=name, shares=json.dumps(shares))
+    accounts = [
+        ("a-admin", "admin", "Admin bank", "BANK", None), ("a-mum", "mum", "Mum bank", "BANK", "CH9300762011623852957"),
+        ("a-mum2", "mum", "+Cash", "CASH", None), ("a-dad", "dad", "Dad bank", "BANK", None),
+        ("a-teen", "teen", "Teen", "SAVINGS", None), ("a-shy", "shy", "Shy", "CASH", None),
+        ("a-gone", "gone", "Gone", "BANK", None), ("a-empty", "mum", "Empty", "CLEARING", None),
+    ]
+    for ident, owner, name, kind, iban in accounts:
+        row("accounts", id=ident, user_id=owner, name=name, type=kind, iban=iban)
+    at = "2026-01-01 12:00:00.000000"
+    assets = [
+        # id, price, bought, years, owner, split, kind, archived, rate, months, final, tags, notes
+        ("car", 2400000, "2022-10-14", 8, None, "half", "PURCHASE", None, None, None, None, ["velo", "sport"], "=note"),
+        ("bike", 89900, "2026-07-01", 7, "mum", None, "PURCHASE", None, None, None, None, ["velo"], None),
+        ("lease", 500000, "2026-03-01", 10, "dad", None, "LEASE", None, 39000, 48, 1200000, ["garden", "velo"], None),
+        ("oldlease", 100000, "2020-01-31", 9, None, "third", "LEASE", None, 25000, 24, 500000, [], None),
+        ("sold", 100100, "2024-02-29", 3, None, "third", "PURCHASE", "2026-05-01", None, None, None, ["sport"], None),
+        ("planned", 33333, "2027-01-01", 5, "teen", None, "PURCHASE", None, None, None, None, ["odd"], None),
+        ("gonething", 5000, "2025-05-05", 2, "gone", None, "PURCHASE", None, None, None, None, ["spare"], None),
+        ("admins", 120000, "2025-10-15", 1, "admin", None, "PURCHASE", None, None, None, None, ["sport"], None),
+    ]
+    for ident, price, bought, years, owner, split, kind, archived, rate, months, final, tagged, notes in assets:
+        row("assets", id=ident, name=ident.title(), price=price, purchase_date=bought, lifespan_years=years,
+            owner_id=owner, split_id=split, kind=kind, archived_on=archived, lease_rate=rate, lease_months=months,
+            lease_final=final, notes=notes)
+        for tag in tagged:
+            row("asset_tags", asset_id=ident, tag_id=tag)
+    moments = [
+        "2025-12-31 22:59:59.000000", "2025-12-31 23:00:00.000000", "2026-04-30 22:00:00.000000",
+        "2026-07-31 21:59:59.999999", "2026-07-31 22:00:00.000000", "2026-09-30 21:30:00.000000",
+        "2026-09-30 22:30:00.000000", "2026-10-02 12:00:00.000000", "2026-10-02 12:00:00.000000",
+        "2026-10-15 12:00:00.000000", "2026-10-31 22:59:59.000000", "2026-10-31 23:00:00.000000",
+        "2026-12-31 23:00:00.000000", "2027-03-01 12:00:00.000000", "2026-05-15 08:00:00.000000",
+    ]
+    texts = ["Coop", "=HYPERLINK(1)", "+41 Coop", "-5%", "@SUM", "a,b", 'say "so"', "two\nlines", "Znüni", None, ""]
+    items = 0
+    for n in range(140):
+        account = rng.choice([a for a, *_ in accounts if a != "a-empty"])
+        category = rng.choice(["food", "food", "clothes", "own", "pay", "unsorted", "settle"])
+        cents = rng.choice([rng.randrange(1, 40000), 1, 5, 333, 1005, 8430])
+        sign = 1 if category == "pay" else -1
+        if rng.random() < 0.1:
+            sign = -sign
+        values = dict(id=f"t{n:03d}", account_id=account, category_id=category, amount=sign * cents,
+                      date=rng.choice(moments), description=rng.choice(texts), split_shares="null",
+                      receipt_expected=0, difference_accepted=0, asset_purchase=0)
+        if category != "settle":
+            if rng.random() < 0.25:
+                split = rng.choice(["half", "third"])
+                values |= dict(split_id=split, split_shares=json.dumps({"half": halves, "third": thirds}[split]))
+            elif rng.random() < 0.1:
+                values |= dict(split_shares=json.dumps(halves))
+            if rng.random() < 0.2:
+                values |= dict(member_id=rng.choice(["kim", "teen", "mum"]))
+            if rng.random() < 0.2:
+                values |= dict(asset_id=rng.choice([a[0] for a in assets]))
+                values["asset_purchase"] = int(rng.random() < 0.4)
+            if rng.random() < 0.1:
+                values |= dict(reference=f"ref:{n}")
+        row("transactions", **values)
+        if category not in ("settle", "pay") and rng.random() < 0.35:
+            for position in range(rng.randrange(1, 4)):
+                items += 1
+                ident = f"i{items:03d}"
+                row("transaction_items", id=ident, transaction_id=values["id"], position=position,
+                    name=rng.choice(["Brot", "=Milch", "Rabatt", "Hose, blau"]),
+                    amount=rng.choice([350, 1005, -200, 79900, rng.randrange(1, 9000)]),
+                    category_id=rng.choice(["food", "clothes", "own"]),
+                    person_id=rng.choice([None, None, "kim", "mum", "teen", "dad"]))
+                for tag in rng.sample(["velo", "sport", "garden", "odd"], rng.choice([0, 0, 1, 2])):
+                    row("transaction_item_tags", item_id=ident, tag_id=tag)
+    for ident, transaction, name in [("f1", "t000", "beleg.pdf"), ("f2", "t001", "=x.png"), ("f3", "t002", "a.png")]:
+        row("attachments", id=ident, transaction_id=transaction, owner_id="mum", filename=name,
+            content_type="application/pdf", size=3, sha256=ident, created_at=at)
+    for n in range(12):
+        account = rng.choice(["a-mum", "a-dad", "a-admin"])
+        row("bank_rows", id=f"row{n:02d}", account_id=account, transaction_id=rng.choice([None, f"t{n:03d}"]),
+            booked_on=rng.choice(["2026-09-01", "2026-09-05"]),
+            valuta_on=rng.choice([None, "2026-09-02"]), text=rng.choice(["-TWINT, Muster", "Muster"]),
+            amount=rng.choice([-8430, 100, 5]), balance=rng.choice([None, 91570, -5]), reference=f"bank-{n}",
+            imported_at=f"2026-09-30 10:00:00.{(n * 7) % 12:06d}")
+    for n, (sender, receiver) in enumerate([("dad", "mum"), ("mum", "admin"), ("gone", "mum")]):
+        row("settlements", id=f"s{n}", from_user_id=sender, to_user_id=receiver, amount=1005 * (n + 1),
+            date=f"2026-0{9 - n}-01 12:00:00.000000")
+    budgets = [
+        ("b1", "mum", "food", None, "MONTHLY", 20000), ("b2", "mum", None, "velo", "YEARLY", 400000),
+        ("b3", "mum", "clothes", None, "YEARLY", 1), ("b4", "mum", "pay", None, "MONTHLY", 100),
+        ("b5", "dad", None, "sport", "MONTHLY", 33333), ("b6", "teen", "food", None, "MONTHLY", 0),
+        ("b7", "admin", "own", None, "YEARLY", 99999), ("b8", "shy", "food", None, "MONTHLY", 5000),
+        ("b9", "gone", "food", None, "MONTHLY", 5000),
+    ]
+    for ident, person, category, tag, period, limit in budgets:
+        row("budgets", id=ident, user_id=person, category_id=category, tag_id=tag, period=period, limit=limit)
+    for n, (owner, split, frequency, due) in enumerate([
+        ("mum", None, "YEARLY", 11), ("dad", None, "YEARLY", 1), (None, "half", "MONTHLY", None),
+        (None, "third", "YEARLY", 10), ("teen", None, "YEARLY", None), ("shy", None, "YEARLY", 3),
+    ]):
+        row("planned_costs", id=f"p{n}", name=["Phone", "=Club"][n % 2], category_id="food", amount=1000 + n * 3333,
+            frequency=frequency, due_month=due, owner_id=owner, split_id=split, notes=rng.choice([None, "-n"]))
+    wish_owners = ["mum", "mum", "mum", "dad", "dad", "teen", "teen", "shy", "admin", "gone", None, None, None, None]
+    for n in range(30):
+        owner = wish_owners[n % len(wish_owners)]
+        planned = owner is None or rng.random() < 0.5
+        row("wishes", id=f"w{n:02d}", name=rng.choice(["Bike", "=Sofa", "Lamp, red"]) + f" {n}",
+            estimate=rng.choice([None, 0, 12000, 9999]), best_price=rng.choice([None, None, 0, 9950]),
+            best_shop=rng.choice([None, "@Shop"]), best_url=rng.choice([None, "https://example.com/a,b"]),
+            best_checked=rng.choice([None, "2026-10-01"]), notes=rng.choice([None, "+n", "a\nb"]),
+            owner_id=owner, split_id=rng.choice(["half", "third"]) if owner is None else None,
+            position=rng.randrange(1, 8), family_position=rng.randrange(1, 9) if planned else None,
+            bought_on="2026-09-09" if rng.random() < 0.15 else None, created_at=at)
+    for ident, name, category, tagged in [
+        ("r1", "straße", "food", ["velo", "sport"]), ("r2", "STRASSE 2", "clothes", []), ("r3", "=Äpfel", "own", ["odd"]),
+        ("r4", "apfel", "food", []), ("r5", "Zopf", "unsorted", ["garden"]),
+    ]:
+        row("article_rules", id=ident, name=name, name_key=name.strip().casefold(), category_id=category, created_at=at)
+        for tag in tagged:
+            row("article_rule_tags", rule_id=ident, tag_id=tag)
+    return out
+
+
+def views_database(name, setup):
+    """A database with the Go backend's schema and the setup's rows."""
+    schema = (INTERNAL / "db" / "create_0024.sql").read_text(encoding="utf-8")
+    path = Path(_scratch.name) / f"{name}.db"
+    path.unlink(missing_ok=True)
+    engine = create_engine(f"sqlite:///{path}")
+    database.enable_foreign_keys(engine)
+    with engine.begin() as connection:
+        for statement in schema.split(";\n"):
+            if statement.strip() and not statement.strip().startswith("--") or "CREATE" in statement:
+                connection.exec_driver_sql(statement)
+        for statement in setup:
+            connection.exec_driver_sql(statement)
+    return engine
+
+
+@contextmanager
+def frozen_today():
+    from app import assets, planned_costs
+
+    modules = (reports, assets, planned_costs)
+    kept = [m.today for m in modules]
+    for module in modules:
+        module.today = lambda: VIEW_TODAY
+    try:
+        yield
+    finally:
+        for module, today in zip(modules, kept):
+            module.today = today
+
+
+@table("api/testdata/views.json")
+def views():
+    """What the reports, budgets, wishes, export and inventory views answer each person."""
+    from app import budgets_api, export_api, inventory_view, wishes_api
+
+    setup = views_setup()
+    engine = views_database("views", setup)
+    people = ["admin", "mum", "dad", "teen", "shy"]
+    cases = []
+
+    def answered(person, path, make, model=None):
+        with Session(engine, autoflush=False) as db:
+            user = db.get(models.User, person)
+            i18n.set_current(user.language)
+            try:
+                value = make(db, user)
+                if model is not None:
+                    value = TypeAdapter(model).dump_python(TypeAdapter(model).validate_python(value), mode="json")
+                cases.append({"person": person, "path": path, "status": 200, "answer": value})
+            except HTTPException as error:
+                cases.append({"person": person, "path": path, "status": error.status_code,
+                              "answer": {"detail": error.detail}})
+
+    with frozen_today(), Session(engine) as db:
+        transactions = [t for [t] in db.query(models.Transaction.id).order_by(models.Transaction.id)]
+        assets = [a for [a] in db.query(models.Asset.id).order_by(models.Asset.id)]
+    exports = []
+    with frozen_today():
+        for person in people:
+            for period in ["month", "3months", "year", "all"]:
+                answered(person, f"/reports/summary?range={period}",
+                         lambda db, user: reports.summary(db, user, period, VIEW_TODAY))
+            for other in ["admin", "mum", "dad", "teen", "kim", "shy", "gone", "nobody"]:
+                answered(person, f"/reports/summary?user_id={other}&range=year",
+                         lambda db, user: reports.summary(
+                             db, privacy.check_user_access(db, user, other), "year", VIEW_TODAY))
+                answered(person, f"/budgets?user_id={other}",
+                         lambda db, user: budgets_api.get_budgets(other, user, db), list[schemas.Budget])
+            answered(person, "/budgets", lambda db, user: budgets_api.get_budgets(None, user, db), list[schemas.Budget])
+            answered(person, "/wishes", lambda db, user: wishes_api.list_wishes(user, db), list[schemas.Wish])
+            answered(person, "/wishes/family-plan", lambda db, user: wishes_api.family_plan(user, db),
+                     list[schemas.FamilyPlanRow])
+            for ident in transactions[::7] + ["t000", "t001", "t002", "nope"]:
+                answered(person, f"/inventory/transactions/{ident}",
+                         lambda db, user: inventory_view.transaction_view(db, user, ident),
+                         schemas.InventoryTransaction)
+            for ident in assets + ["nope"]:
+                if person in ("admin", "mum", "dad"):
+                    answered(person, f"/inventory/assets/{ident}",
+                             lambda db, user: inventory_view.asset_view(db, user, ident), schemas.InventoryAsset)
+            with Session(engine, autoflush=False) as db:
+                user = db.get(models.User, person)
+                i18n.set_current(user.language)
+                files = export_api.build_files(db, user)
+                exports.append({"person": person, "files": [[name, text] for name, text in files.items()]})
+    i18n.set_current(None)
+    engine.dispose()
+    return {"setup": setup, "cases": cases, "exports": exports}
+
+
+@table("api/testdata/wish_steps.json")
+def wish_steps():
+    """Random changes of the views' wishes: each answer and the wishes table after it."""
+    from app import wishes_api
+
+    rng = random.Random(83)
+    setup = views_setup()
+    engine = views_database("wishes", setup)
+    columns = ["id", "name", "estimate", "notes", "owner_id", "split_id", "best_price", "best_shop", "best_url",
+               "best_checked", "position", "family_position", "bought_on"]
+    query = "SELECT " + " || '|' || ".join(f'quote("{c}")' for c in columns) + " FROM wishes ORDER BY id"
+    steps = []
+    for _ in range(400):
+        person = rng.choice(["mum", "mum", "dad", "dad", "admin", "teen", "shy"])
+        wish = f"w{rng.randrange(30):02d}"
+        op = rng.choice(["move", "move", "move", "move", "pin", "unpin", "bought", "open", "put", "delete"])
+        if op == "delete" and rng.random() < 0.8:
+            op = "move"
+        base = f"/wishes/{wish}"
+        with Session(engine, autoflush=False) as db:
+            user = db.get(models.User, person)
+            i18n.set_current(user.language)
+            if op == "move":
+                method, path = "POST", base + "/move"
+                body = {"list": rng.choice(["own", "family"]), "direction": rng.choice(["up", "down"])}
+                call = lambda: wishes_api.move_wish(wish, schemas.WishMove(**body), user, db)  # noqa: E731
+            elif op in ("pin", "unpin"):
+                method, path, body = "POST" if op == "pin" else "DELETE", base + "/family-plan", None
+                function = wishes_api.add_to_family_plan if op == "pin" else wishes_api.remove_from_family_plan
+                call = lambda: function(wish, user, db)  # noqa: E731
+            elif op in ("bought", "open"):
+                method, path = "POST" if op == "bought" else "DELETE", base + "/bought"
+                body = rng.choice([{}, {"bought_on": "2026-10-01"}]) if op == "bought" else None
+                if op == "bought":
+                    call = lambda: wishes_api.mark_bought(wish, schemas.WishBought(**body), user, db)  # noqa: E731
+                else:
+                    call = lambda: wishes_api.mark_open(wish, user, db)  # noqa: E731
+            elif op == "put":
+                method, path = "PUT", base
+                body = {"name": f"Changed {len(steps)}", "estimate": rng.choice([None, 12.345, 0, 80])}
+                body |= rng.choice([
+                    {"owner_id": rng.choice(["mum", "dad", "teen", "admin", "kim", "nobody"])},
+                    {"split_id": rng.choice(["half", "third", "nope"])},
+                    {"owner_id": "mum", "split_id": "half"}, {},
+                ])
+                call = lambda: wishes_api.update_wish(wish, schemas.WishIn(**body), user, db)  # noqa: E731
+            else:
+                method, path, body = "DELETE", base, None
+                call = lambda: wishes_api.delete_wish(wish, user, db)  # noqa: E731
+            step = {"person": person, "method": method, "path": path, "body": body}
+            try:
+                with frozen_today():
+                    value = call()
+                if op != "delete":
+                    value = schemas.Wish.model_validate(value).model_dump(mode="json")
+                step |= {"status": 200, "answer": value}
+            except HTTPException as error:
+                step |= {"status": error.status_code, "answer": {"detail": error.detail}}
+        with engine.connect() as connection:
+            step["wishes"] = [line for [line] in connection.exec_driver_sql(query)]
+        steps.append(step)
+    i18n.set_current(None)
+    engine.dispose()
+    return {"setup": setup, "steps": steps}
 
 
 def main(wanted):

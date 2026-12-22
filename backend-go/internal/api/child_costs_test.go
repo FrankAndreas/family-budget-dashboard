@@ -124,6 +124,7 @@ func TestChildCannotChangeAnything(t *testing.T) {
 		{"GET", "/accounts", nil},
 		{"GET", "/users", nil},
 		{"GET", "/accounts/" + k.account + "/transactions", nil},
+		{"GET", "/export/analysis.zip", nil},
 	} {
 		response := child.Do(c.method, base+c.path, c.body)
 		if response.Status != 403 || response.Code() != "read_only_child" {
