@@ -14,6 +14,14 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pyjson"
 )
 
+// strictBodies are the schemas of the bodies that take no other key (pydantic's extra="forbid"): their unknown keys are
+// a 422.
+var strictBodies = []string{"StartView", "UserUpdate"}
+
+// unknownKey stands for every key a strict body doesn't have, so that Huma refuses it: Huma takes "Start_View" for
+// "start_view", and its answer names the key.
+const unknownKey = "?"
+
 // onlyKnownKeys is for the whole API: it drops every key of a JSON body that isn't exactly a property's name, before
 // the body is validated and decoded, so both see the same. Python ignores such keys, and so does this backend. Go's JSON
 // would take "Name" for "name" (and "ſ" for "s"), and Huma refuses unknown and repeated keys.
@@ -115,9 +123,14 @@ func keepKnown(registry huma.Registry, schema *huma.Schema, value json.RawMessag
 		// As long as the body: one allocation, not doubling copies
 		out := append(make([]byte, 0, len(value)+2), '{')
 		others, _ := schema.AdditionalProperties.(*huma.Schema)
+		// false is left only on the strict bodies (allowUnknownProperties)
+		takes, said := schema.AdditionalProperties.(bool)
+		strict := said && !takes
 		for _, member := range members {
 			property, ok := schema.Properties[member.Key]
 			switch {
+			case !ok && strict:
+				member.Key = unknownKey
 			case !ok && others == nil:
 				continue
 			case !ok:

@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
 )
 
 // isSpace is Python's whitespace: Go's unicode.IsSpace lacks the separators U+001C..U+001F.
@@ -27,6 +28,9 @@ func Casefold(s string) string {
 		return r
 	}, cases.Fold().String(s))
 }
+
+// Lower is Python's str.lower(): the full lower case ("İ" is two characters), and a Greek sigma at a word's end.
+func Lower(s string) string { return cases.Lower(language.Und).String(s) }
 
 // Len is Python's len() of a str: code points, as the limits count them.
 func Len(s string) int { return utf8.RuneCountInString(s) }

@@ -75,8 +75,9 @@ func serve(ctx context.Context, args []string) error {
 	if err := db.Setup(conn); err != nil {
 		return err
 	}
-	settings.LogSummary(api.NewHubClient())
-	a := &app{conn: conn, handler: api.New(api.Deps{DB: conn, Settings: settings})}
+	client := api.NewHubClient()
+	settings.LogSummary(client)
+	a := &app{conn: conn, handler: api.New(api.Deps{DB: conn, Settings: settings, Hub: client})}
 	return a.serve(ctx, listener, stopWithin)
 }
 

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -16,13 +17,18 @@ import (
 	"github.com/frankandreas/family-hub/go/hub"
 
 	_ "github.com/frankandreas/family-budget-dashboard/backend-go/internal/apierr" // its init makes Huma's own failures answer in the contract's shape
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/auth"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/config"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
 )
 
 // Deps is what the handlers need. Its fields come with the parts that use them.
 type Deps struct {
 	DB       *sql.DB
 	Settings config.Settings
+	// Hub is the hub's client (nil: NewHubClient), Auth the logins (nil: auth.New with it); a test gives its own.
+	Hub  *hub.Client
+	Auth *auth.Auth
 	// Now is the clock of the budget's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }
@@ -33,26 +39,60 @@ func NewHubClient() *hub.Client { return &hub.Client{DefaultAppKey: "budget"} }
 type server struct {
 	Deps
 	api huma.API
+	// routes are all of them, "GET /path"
+	routes []string
+}
+
+// handle registers a route beside Huma, the only way to do so.
+func (s *server) handle(mux *http.ServeMux, pattern string, handler http.HandlerFunc) {
+	s.routes = append(s.routes, pattern)
+	mux.HandleFunc(pattern, handler)
+}
+
+// recorder notes the routes Huma registers, the hidden ones of its document too.
+type recorder struct {
+	huma.Adapter
+	routes *[]string
+}
+
+func (r recorder) Handle(op *huma.Operation, handler func(huma.Context)) {
+	*r.routes = append(*r.routes, op.Method+" "+op.Path)
+	r.Adapter.Handle(op, handler)
 }
 
 // New returns the API handler.
 func New(deps Deps) http.Handler {
+	s, mux := build(deps)
+	return s.handler(mux)
+}
+
+// build is the server with all its routes on mux.
+func build(deps Deps) (*server, *http.ServeMux) {
 	s, mux := newServer(deps)
 	// Registered beside Huma, which would add the document in other versions and formats, too
 	document, err := json.Marshal(s.api.OpenAPI())
 	if err != nil {
 		panic(err) // a type of a route can't be described: every test fails
 	}
-	mux.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, _ *http.Request) {
+	s.handle(mux, "GET /openapi.json", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(document)
 	})
-	return s.handler(mux)
+	return s, mux
 }
 
 // handler is what answers a request: the routes of mux, and around them what holds for every path.
 func (s *server) handler(mux *http.ServeMux) http.Handler {
-	return cors(faults(unmatched(mux)), s.Settings.CORSOrigins)
+	return cors(faults(browserLanguage(unmatched(mux))), s.Settings.CORSOrigins)
+}
+
+// browserLanguage starts every request in the browser's language, or the default (main.py's app-wide dependency); a
+// checked login switches to the person's own.
+func browserLanguage(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		lang, _ := i18n.FromHeader(r.Header.Get("Accept-Language"))
+		next.ServeHTTP(w, r.WithContext(i18n.With(r.Context(), lang)))
+	})
 }
 
 type rootOutput struct {
@@ -72,8 +112,15 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
+	if deps.Hub == nil {
+		deps.Hub = NewHubClient()
+	}
+	if deps.Auth == nil {
+		deps.Auth = auth.New(deps.DB, deps.Hub)
+	}
 	mux := http.NewServeMux()
-	s := &server{Deps: deps, api: humago.New(mux, newConfig())}
+	s := &server{Deps: deps}
+	s.api = huma.NewAPI(newConfig(), recorder{humago.NewAdapter(mux, ""), &s.routes})
 
 	s.api.UseMiddleware(s.onlyKnownKeys)
 
@@ -90,6 +137,8 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 			out.Body.Status, out.Body.DB = "ok", "connected"
 			return out, nil
 		})
+	s.userRoutes()
+	s.emailRoutes()
 	paths := s.api.OpenAPI().Paths
 	paths["/"] = paths["/{$}"]
 	delete(paths, "/{$}")
@@ -138,10 +187,13 @@ func (p *probeWriter) WriteHeader(status int)      { p.status = status }
 
 // allowUnknownProperties makes the request bodies take properties they don't know and ignore them
 // (Huma refuses them with "additionalProperties": false). Dropping the keyword, not setting
-// it to true, keeps "additionalProperties" out of the document's types. Called when every route is
-// registered.
+// it to true, keeps "additionalProperties" out of the document's types. The strictBodies keep it. Called when every route
+// is registered.
 func allowUnknownProperties(r huma.Registry) {
-	for _, schema := range r.Map() {
+	for name, schema := range r.Map() {
+		if slices.Contains(strictBodies, name) {
+			continue
+		}
 		if allowed, ok := schema.AdditionalProperties.(bool); ok && !allowed {
 			schema.AdditionalProperties = nil
 		}
