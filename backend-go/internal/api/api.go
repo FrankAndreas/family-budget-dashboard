@@ -31,6 +31,8 @@ type Deps struct {
 	Auth *auth.Auth
 	// InventoryTransport carries the calls to the household inventory (nil: the default); a test gives its own.
 	InventoryTransport http.RoundTripper
+	// InventoryTimeout is how long the inventory may take (0: Python's 5 seconds); a test gives a shorter one.
+	InventoryTimeout time.Duration
 	// Now is the clock of the budget's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }

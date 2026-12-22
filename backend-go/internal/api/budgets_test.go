@@ -57,6 +57,8 @@ func TestBudgetValidation(t *testing.T) {
 	groceries := w.CategoryID("Groceries")
 	addBudget(w, p, M{"category_id": groceries, "limit": 0}).Want(422)
 	addBudget(w, p, M{"category_id": groceries, "limit": 10, "period": "WEEKLY"}).Want(422)
+	// Not sent is monthly; null is refused, as in Python
+	addBudget(w, p, M{"category_id": groceries, "limit": 10, "period": nil}).Want(422)
 	addBudget(w, p, M{"category_id": "nope", "limit": 10}).Want(400)
 }
 

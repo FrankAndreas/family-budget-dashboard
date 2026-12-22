@@ -5,6 +5,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/api"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/apitest"
@@ -425,7 +427,9 @@ func TestClientDoesNotFollowRedirects(t *testing.T) {
 	}
 }
 
-// Go only: what the inventory sends is taken as Python's str() and int() take it.
+// Go only: an id or name that is a text or a number is taken as Python's str() takes it, a "hidden" that is a number or
+// a number's text as int() takes it. Not so for true and null (Python: 1, "True", "None"): a hidden true is no usable
+// answer here, and an id null or true is "null" or "true". The inventory sends neither.
 func TestClientReadsTheAnswer(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawQuery != "transaction=a%20b%2Fc&asset=%C3%BC%2B" {
@@ -439,5 +443,70 @@ func TestClientReadsTheAnswer(t *testing.T) {
 	want := inventory.Answer{Visible: []inventory.Thing{{ID: "7", Name: "Velo"}}, Hidden: 3}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("%v %v", got, err)
+	}
+}
+
+// hanging is an inventory that answers nothing until the request is given up, and says when it was asked and how long
+// the request may take.
+type hanging struct{ asked chan time.Duration }
+
+func (h hanging) RoundTrip(r *http.Request) (*http.Response, error) {
+	var limit time.Duration
+	if deadline, ok := r.Context().Deadline(); ok {
+		limit = time.Until(deadline)
+	}
+	h.asked <- limit
+	<-r.Context().Done()
+	return nil, r.Context().Err()
+}
+
+// Go only: as Python, the inventory is given 5 seconds.
+func TestClientGivesTheInventoryFiveSeconds(t *testing.T) {
+	stuck := hanging{make(chan time.Duration, 1)}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := inventory.Client{URL: inventoryURL, Transport: stuck}.Links(ctx, "t", "t1", "")
+		done <- err
+	}()
+	if limit := <-stuck.asked; limit < 4*time.Second || limit > 5*time.Second {
+		t.Errorf("the request may take %v, want 5s", limit)
+	}
+	cancel()
+	<-done
+}
+
+// Go only: an inventory that hangs is given up after the limit, and the app answers others meanwhile.
+func TestAHangingInventoryStopsNobody(t *testing.T) {
+	stuck := hanging{make(chan time.Duration, 1)}
+	w := apitest.New(t, func(deps *api.Deps) {
+		deps.Settings.InventoryURL, deps.Settings.InventoryPublicURL = inventoryURL, inventoryURL
+		deps.InventoryTransport, deps.InventoryTimeout = stuck, time.Second
+	})
+	mum := w.Register("mum", "PARENT").Headers
+	booking := paid(w, mum, M{})
+	done := make(chan *apitest.Response, 1)
+	start := time.Now()
+	go func() { done <- links(w, mum, "?transaction="+booking["id"].(string)) }()
+	<-stuck.asked
+	other := time.Now()
+	w.Client(mum).Get(apitest.Base + "/accounts").Want(200)
+	paid(w, mum, M{})
+	if waited := time.Since(other); waited > 500*time.Millisecond {
+		t.Errorf("other requests waited %v", waited)
+	}
+	select {
+	case answer := <-done:
+		t.Fatalf("answered before the inventory was given up: %s", answer.Body)
+	default:
+	}
+	select {
+	case answer := <-done:
+		answer.Want(200)
+		if took := time.Since(start); took < time.Second || took > 4*time.Second {
+			t.Errorf("given up after %v, want 1s", took)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("never given up")
 	}
 }

@@ -88,7 +88,9 @@ func (s *server) inventoryLinks(ctx context.Context, in *struct {
 		return nil, err
 	}
 	// The inventory is asked only once the budget's own check has passed, and outside the transaction
-	client := inventory.Client{URL: s.Settings.InventoryURL, Transport: s.InventoryTransport}
+	client := inventory.Client{
+		URL: s.Settings.InventoryURL, Transport: s.InventoryTransport, Timeout: s.InventoryTimeout,
+	}
 	return &struct{ Body inventory.InventoryLinks }{
 		inventory.LinksFor(ctx, client, s.Settings.InventoryPublicURL, in.token, ask),
 	}, nil
