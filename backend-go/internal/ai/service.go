@@ -51,7 +51,8 @@ func (s *Service) prepare(ctx context.Context, filename string, data []byte) ([]
 	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
-	case err != nil && errors.Is(preparing.Err(), context.DeadlineExceeded):
+	// Also when nothing complained: what ended too late (the filter) counts as too late
+	case errors.Is(preparing.Err(), context.DeadlineExceeded):
 		return nil, messages.Error(ctx, http.StatusBadRequest, "file_type_unsupported", nil)
 	}
 	return parts, err

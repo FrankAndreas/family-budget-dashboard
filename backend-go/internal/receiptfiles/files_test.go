@@ -4,6 +4,7 @@ package receiptfiles_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -531,9 +532,115 @@ func TestPersonalTextSetApart(t *testing.T) {
 		{"Zeitraum   von: 01.10.2026 bis 05.10.2026", "Zeitraum   von: 01.10.2026 bis 05.10.2026"},
 		{"Konto  an: 99.50", "Konto  an: 99.50"},
 		{"v o n : 0 1 . 1 0 . 2 0 2 6", "v o n : 0 1 . 1 0 . 2 0 2 6"},
+		// Letters set apart in a foreign IBAN, however few pieces it is cut into; its checksum tells it apart
+		{"D E89 3704 0044 0532 0130 00", "[IBAN]"},
+		{"AT61 19 04 3002 3457 3201   x", "[IBAN]   x"},
+		{"F R14 2004 1010 0505 0001 3M02 606 BIC", "[IBAN] BIC"},
+		// Loose letters beside an address make the whole part one only when there are more than three
+		{"1 x A Brot info@shop.ch", "1 x A Brot [E-Mail]"},
+		{"Gr. S M L Brot info@shop.ch 3.50", "Gr. S M L Brot [E-Mail] 3.50"},
+		{"1 2 3 Artikel: Pulli info@shop.ch 2 Stk", "1 2 3 Artikel: Pulli [E-Mail] 2 Stk"},
+		// Rows of digits are no phone number: a Swiss one has no 0 or 1 after its first 0
+		{"Menge 0 10 20 30 40 50", "Menge 0 10 20 30 40 50"},
+		{"Kaffee    0    1    2    3    4    5    6    7    8    9", "Kaffee    0    1    2    3    4    5    6    7    8    9"},
+		{"Referenz 21 00000 00003 13947 14300 09017", "Referenz 21 00000 00003 13947 14300 09017"},
+		{"KW 01 02 03 04 05 06", "KW 01 02 03 04 05 06"},
+		// "+41" and "0041" are a phone's also with a post code right against them
+		{"+ 4 1 7 9 1 2 3 4 5 6 78 0 0 0 Zürich", "[Tel.]8 0 0 0 Zürich"},
+		{"0 0 4 1 79 123 45 678000 Zürich", "[Tel.]8000 Zürich"},
+		{"0041      79    123    45    678000 Zürich", "[Tel.]8000 Zürich"},
 	} {
 		if got := receiptfiles.WithoutPersonal(c[0], true); got != c[1] {
 			t.Errorf("%q: got %q, want %q", c[0], got, c[1])
 		}
+	}
+}
+
+// Lines of ordinary bills: words joined that stand apart on the bill must not look like an address, an account or a
+// number. Each goes as it is, as Python sends it.
+func TestOrdinaryBillLinesAreLeftAlone(t *testing.T) {
+	for _, line := range []string{
+		"Äpfel 0.485 kg @ 4.90/kg   2.38",
+		"Bananen 3 @ Fr 0.50   1.50",
+		"Bananen 3 @ SFr. 0.50   1.50",
+		"Kaffee 2 @ CHF4.50   9.00",
+		"Joghurt 4 @1.10   4.40",
+		"Seife 2 @ € 3.00   6.00",
+		"Kaffee 2 x @ je 4.50   9.00",
+		"Milch (2 @ 1.50)   3.00",
+		"NR 7612345678901 LAMPE LED   19.95",
+		"0004211234567 HOSE BLAU 42   79.90",
+		"001 234 567 890 Brot   3.50",
+		"BELEG NR 202610121234 KASSE 3",
+		"SA 12 10 2026 18 45 KASSE 3",
+		"DO 15 10 2026 18 45 BON 1234",
+		"Rechnung RE 20261012 0034",
+		"Coop @home Lieferung   9.90",
+		"Coop@home Lieferung   9.90",
+		"Lieferung Shop @ Bahnhof   9.90",
+		"Hosting web@pack 12 Mt   99.00",
+	} {
+		if got := receiptfiles.WithoutPersonal(line, true); got != line {
+			t.Errorf("%q: got %q", line, got)
+		}
+	}
+}
+
+// A whole bill through pdftotext: unit prices, article numbers, date and receipt number all reach the AI.
+func TestABillKeepsItsArticles(t *testing.T) {
+	lines := []string{
+		"MUSTER MARKT AG", "Datum 12.10.2026 18:45", "BELEG NR 202610121234 KASSE 3", "SA 12 10 2026 18 45 KASSE 3",
+		"Aepfel 0.485 kg @ 4.90/kg", "Bananen 3 @ Fr 0.50", "Kaffee 2 @ CHF4.50", "Milch (2 @ 1.60)", "Joghurt 4 @1.10",
+		"Seife 2 @ EUR 3.00", "NR 7612345678901 LAMPE LED", "0004211234567 HOSE BLAU 42", "0001234567890 KAESE 200G",
+		"Coop @home Lieferung",
+	}
+	parts := content(t, "application/pdf", apitest.PDFWithText(lines...))
+	if len(parts) != 1 || parts[0].Text != strings.Join(lines, "\n") {
+		t.Errorf("%q", parts)
+	}
+}
+
+// Account numbers with letters set apart, Swiss and foreign.
+func TestLetterspacedIBANsInAPDF(t *testing.T) {
+	ibans := []string{
+		"CH93 0076 2011 6238 5295 7", "DE89 3704 0044 0532 0130 00", "AT61 1904 3002 3457 3201",
+		"FR14 2004 1010 0505 0001 3M02 606",
+	}
+	blanks := strings.NewReplacer(" ", "", "\n", "")
+	for _, tracking := range []float64{0.1, 0.12, 0.15, 0.2} {
+		for _, size := range []int{7, 9, 10} {
+			page := "BT /F1 10 Tf 40 600 Td (Brot 3.50) Tj ET\n"
+			for i, iban := range ibans {
+				page += apitest.Tracked(40, 760-15*i, size, tracking, iban)
+			}
+			parts := content(t, "application/pdf", apitest.PDFOfPages("", apitest.Page{Width: 595, Height: 842, Stream: page}))
+			sent := blanks.Replace(parts[0].Text)
+			for _, left := range []string{"6238", "0532", "3457", "0505"} {
+				if strings.Contains(sent, left) {
+					t.Errorf("%g em, %d pt: %q in %q", tracking, size, left, parts[0].Text)
+				}
+			}
+			if !strings.Contains(sent, "Brot3.50") {
+				t.Errorf("%g em, %d pt: %q", tracking, size, parts[0].Text)
+			}
+		}
+	}
+}
+
+// A line too long to be a receipt's is left out, never sent unfiltered; its neighbours go.
+func TestALineTooLongIsLeftOut(t *testing.T) {
+	long := strings.Repeat("frage@example.ch ", 700)
+	if got := receiptfiles.WithoutPersonal("Brot 3.50\n"+long+"\nMilch 2.40", true); got != "Brot 3.50\n\nMilch 2.40" {
+		t.Errorf("%.200q", got)
+	}
+}
+
+// Once nobody waits for it any more, the filtering of a text ends too.
+func TestTheFilterStopsWhenTheContextHasEnded(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	parts, err := receiptfiles.Content(ctx, "message/rfc822", apitest.Mail("Brot 3.50", "", nil))
+	if !errors.Is(err, context.Canceled) {
+		t.Error(parts, err)
 	}
 }

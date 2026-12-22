@@ -96,8 +96,12 @@ func picturePart(ctx context.Context, data []byte) ([]ai.Part, error) {
 	return []ai.Part{jpegPart(picture.Content)}, nil
 }
 
-func textPart(text string, layout bool) []ai.Part {
-	return []ai.Part{{Text: pytext.Strip(WithoutPersonal(text, layout))}}
+func textPart(ctx context.Context, text string, layout bool) ([]ai.Part, error) {
+	text, err := withoutPersonal(ctx, text, layout)
+	if err != nil {
+		return nil, err
+	}
+	return []ai.Part{{Text: pytext.Strip(text)}}, nil
 }
 
 // "12.50", "3,50": a receipt's text has amounts
@@ -123,7 +127,7 @@ func pdfParts(ctx context.Context, data []byte) ([]ai.Part, error) {
 		}
 	}
 	if amount.MatchString(text) || letters > 20 {
-		return textPart(text, true), nil
+		return textPart(ctx, text, true)
 	}
 	pages, err := pdf.Default.Pages(ctx, data, maxPages, maxSide)
 	if errors.Is(err, pdf.ErrUnreadable) {
@@ -171,5 +175,5 @@ func mailParts(ctx context.Context, data []byte) ([]ai.Part, error) {
 	if text == "" {
 		return nil, ErrUnreadable
 	}
-	return textPart(text, false), nil
+	return textPart(ctx, text, false)
 }
