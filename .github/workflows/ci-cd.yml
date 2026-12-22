@@ -109,6 +109,25 @@ jobs:
           git add --intent-to-add backend-go/internal/db/q
           git diff --exit-code -- backend-go/internal/db/q
 
+  # The NAS may run on arm64, where Go can do a*b+c in one step and round once: the amounts must still be Python's
+  backend-go-arm-test:
+    name: Go amounts on arm64
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: backend-go/go.mod
+          cache-dependency-path: backend-go/go.sum
+
+      - name: Test money and finance
+        working-directory: backend-go
+        run: go test ./internal/money ./internal/finance
+
   # Frontend Testing and Linting
   worker-test:
     name: Email Worker Tests
@@ -406,7 +425,7 @@ jobs:
   integration-test:
     name: Integration Tests
     runs-on: ubuntu-latest
-    needs: [publish, backend-test, backend-go-test, frontend-test, e2e-test, worker-test]
+    needs: [publish, backend-test, backend-go-test, backend-go-arm-test, frontend-test, e2e-test, worker-test]
     if: github.event_name != 'pull_request'
     
     steps:
@@ -541,7 +560,7 @@ jobs:
 
   # Merge Dependabot patch and minor updates once all jobs above pass; majors stay manual
   dependabot-automerge:
-    needs: [backend-test, backend-go-test, worker-test, frontend-test, e2e-test, security-scan]
+    needs: [backend-test, backend-go-test, backend-go-arm-test, worker-test, frontend-test, e2e-test, security-scan]
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:

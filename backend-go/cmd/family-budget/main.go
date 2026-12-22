@@ -21,6 +21,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/api"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/config"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
 )
 
 func main() {
@@ -59,6 +60,7 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	i18n.SetDefault(settings.DefaultLanguage)
 	// Before the database is touched: a start that can't serve leaves it alone
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {

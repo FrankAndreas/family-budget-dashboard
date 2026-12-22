@@ -18,7 +18,15 @@ func Strip(s string) string {
 }
 
 // Casefold is Python's str.casefold(). A cases.Caser keeps state, so each call has its own.
-func Casefold(s string) string { return cases.Fold().String(s) }
+func Casefold(s string) string {
+	// x/text folds Cherokee to the small letters; Unicode, and Python, to the capitals
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cherokee, r) {
+			return unicode.ToUpper(r)
+		}
+		return r
+	}, cases.Fold().String(s))
+}
 
 // Len is Python's len() of a str: code points, as the limits count them.
 func Len(s string) int { return utf8.RuneCountInString(s) }
