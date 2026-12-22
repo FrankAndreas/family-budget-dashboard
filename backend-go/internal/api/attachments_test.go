@@ -62,7 +62,8 @@ func wantFiles(w *apitest.World, names ...string) {
 	}
 }
 
-// test_store_and_fetch_a_photo, up to the booking's list of attachments (task 6).
+// Storing and serving a photo (test_store_and_fetch_a_photo, with the booking's list of attachments, is
+// TestStoreAndFetchAPhoto).
 func TestStoreAndServeAPhoto(t *testing.T) {
 	w := apitest.New(t)
 	mum := w.Register("mum", "PARENT").Headers

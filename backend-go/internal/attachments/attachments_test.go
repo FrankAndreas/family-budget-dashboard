@@ -1,7 +1,7 @@
 package attachments_test
 
-// attachments.py below the routes: the type of a file, linking pending uploads to a booking (the routes of bookings come
-// with task 6; test_attachments.py's tests of them wait in pending-tests.txt), and the files.
+// attachments.py below the routes: the type of a file, linking pending uploads to a booking (its routes are tested in package
+// api), and the files.
 
 import (
 	"context"

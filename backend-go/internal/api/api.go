@@ -145,6 +145,12 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	s.splitRoutes()
 	s.articleRuleRoutes()
 	s.attachmentRoutes()
+	s.transactionRoutes()
+	s.bankRowRoutes()
+	s.monthCheckRoutes()
+	// A booking's state may be null, which Huma's nullable tag can't say of a reference
+	properties := s.api.OpenAPI().Components.Schemas.Map()["Transaction"].Properties
+	properties["state"] = &huma.Schema{AnyOf: []*huma.Schema{properties["state"], {Type: "null"}}}
 	paths := s.api.OpenAPI().Paths
 	paths["/"] = paths["/{$}"]
 	delete(paths, "/{$}")
