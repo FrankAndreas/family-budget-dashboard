@@ -103,23 +103,16 @@ type In struct {
 	Notes      *string
 }
 
-func null(value *string) (out sql.NullString) {
-	if value != nil {
-		out.String, out.Valid = *value, true
-	}
-	return out
-}
-
 // row checks the values (validate_planned_cost) and puts them on the row.
 func row(ctx context.Context, tx *q.Queries, me *auth.User, in In, c *q.PlannedCost) error {
 	bad := func(key string) error { return messages.Error(ctx, http.StatusBadRequest, key, nil) }
-	if err := ownership.CheckOwner(ctx, tx, me, null(in.OwnerID).String, null(in.SplitID).String); err != nil {
+	if err := ownership.CheckOwner(ctx, tx, me, db.Null(in.OwnerID).String, db.Null(in.SplitID).String); err != nil {
 		return err
 	}
 	if in.Frequency == finance.Yearly && in.DueMonth == nil {
 		return bad("bill_due_month")
 	}
-	if in.Frequency == Monthly && null(in.SplitID).String == "" {
+	if in.Frequency == Monthly && db.Null(in.SplitID).String == "" {
 		return bad("monthly_costs_need_split")
 	}
 	if _, err := tx.CategoryByID(ctx, in.CategoryID); errors.Is(err, sql.ErrNoRows) {
@@ -139,7 +132,7 @@ func row(ctx context.Context, tx *q.Queries, me *auth.User, in In, c *q.PlannedC
 	if in.DueMonth != nil {
 		c.DueMonth = sql.NullInt64{Int64: int64(*in.DueMonth), Valid: true}
 	}
-	c.OwnerID, c.SplitID, c.Notes = null(in.OwnerID), null(in.SplitID), null(in.Notes)
+	c.OwnerID, c.SplitID, c.Notes = db.Null(in.OwnerID), db.Null(in.SplitID), db.Null(in.Notes)
 	return nil
 }
 

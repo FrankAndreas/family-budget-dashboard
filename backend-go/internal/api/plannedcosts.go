@@ -18,19 +18,19 @@ import (
 
 // PlannedCostIn is a planned cost as sent.
 type PlannedCostIn struct {
-	Name       splitName `json:"name"`
-	CategoryID string    `json:"category_id"`
-	Amount     float64   `json:"amount" exclusiveMinimum:"0"`
-	Frequency  string    `json:"frequency" enum:"MONTHLY,YEARLY"`
-	DueMonth   *int      `json:"due_month,omitempty" nullable:"true" minimum:"1" maximum:"12"`
-	OwnerID    *string   `json:"owner_id,omitempty" nullable:"true"`
-	SplitID    *string   `json:"split_id,omitempty" nullable:"true"`
-	Notes      *string   `json:"notes,omitempty" nullable:"true"`
+	Name       splitName      `json:"name"`
+	CategoryID string         `json:"category_id"`
+	Amount     positiveAmount `json:"amount" exclusiveMinimum:"0"`
+	Frequency  string         `json:"frequency" enum:"MONTHLY,YEARLY"`
+	DueMonth   *int           `json:"due_month,omitempty" nullable:"true" minimum:"1" maximum:"12"`
+	OwnerID    *string        `json:"owner_id,omitempty" nullable:"true"`
+	SplitID    *string        `json:"split_id,omitempty" nullable:"true"`
+	Notes      *string        `json:"notes,omitempty" nullable:"true"`
 }
 
 func (c PlannedCostIn) in() plannedcosts.In {
 	return plannedcosts.In{
-		Name: string(c.Name), CategoryID: c.CategoryID, Amount: c.Amount, Frequency: c.Frequency, DueMonth: c.DueMonth,
+		Name: string(c.Name), CategoryID: c.CategoryID, Amount: float64(c.Amount), Frequency: c.Frequency, DueMonth: c.DueMonth,
 		OwnerID: c.OwnerID, SplitID: c.SplitID, Notes: c.Notes,
 	}
 }

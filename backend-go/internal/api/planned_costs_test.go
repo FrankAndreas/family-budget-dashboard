@@ -111,3 +111,20 @@ func TestEditAndSplitInUse(t *testing.T) {
 	p.w.Client(p.dad).Delete(path).Want(200)
 	p.w.Client(p.mum).Delete(splits + "/" + p.split).Want(200)
 }
+
+// Go only: an amount that rounds to 0.00 is refused like 0 (Python stores 0, and its lists then fail).
+func TestAmountsThatRoundToNothing(t *testing.T) {
+	p := newPlannedParents(t)
+	w := p.w
+	for _, amount := range []float64{0, 0.001, 0.004, 0.0049} {
+		addCost(w, p.mum, M{"owner_id": p.mumID, "amount": amount}).Want(422)
+		addAsset(w, p.mum, M{"owner_id": p.mumID, "price": amount}).Want(422)
+	}
+	bill := addCost(w, p.mum, M{"owner_id": p.mumID, "amount": 0.005}).Want(200).JSON()
+	asset := addAsset(w, p.mum, M{"owner_id": p.mumID, "price": 0.006}).Want(200).JSON()
+	if bill["amount"] != 0.01 || asset["price"] != 0.01 {
+		t.Errorf("%v %v", bill["amount"], asset["price"])
+	}
+	w.Client(p.mum).Put(plannedPath+"/"+bill["id"].(string), M{"name": "x", "category_id": w.CategoryID("Healthcare"),
+		"amount": 0.004, "frequency": "YEARLY", "due_month": 1, "owner_id": p.mumID}).Want(422)
+}
