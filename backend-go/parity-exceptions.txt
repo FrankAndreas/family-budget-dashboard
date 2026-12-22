@@ -1,0 +1,16 @@
+# Python tests without a Go test of the same name.
+#   tests/<file>.py::<test> = <TestName>   the Go test has this other name (it must exist)
+#   tests/<file>.py::<test>  <reason>      there is none, and why
+# A test of a Python class is named as pytest does: tests/<file>.py::<Class>::<test>.
+
+# Go has no models: it checks the schema it makes against the dump of Alembic's head (schema_0024.sql)
+tests/test_database.py::TestMigrations::test_empty_database_matches_the_models = TestFreshSchemaMatchesAlembic
+
+# Alembic's own: Go creates only a fresh database at head 0024 and refuses any other alembic_version by name
+# (TestSetupRefusesOtherVersions); upgrading or downgrading a database stays Python's job, so there is nothing to port
+tests/test_database.py::TestMigrations::test_old_database_is_caught_up  Alembic migration of a database from before it
+tests/test_database.py::TestMigrations::test_repair_clears_broken_optional_links  Alembic migration 0002
+tests/test_database.py::TestCentsMigration::test_upgrade_converts_to_cents  Alembic migration 0004
+tests/test_database.py::TestCentsMigration::test_downgrade_restores_francs_and_balance  Alembic downgrade of 0004
+tests/test_database.py::test_category_keys_migration  Alembic migration 0006
+tests/test_database.py::test_start_view_moves_to_its_own_column  Alembic migration 0024
