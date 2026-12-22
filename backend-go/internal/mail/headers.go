@@ -59,26 +59,70 @@ func decodeHeader(v string) string {
 	return replaceInvalid([]byte(out.String()))
 }
 
-// sameAsPython are the charsets whose words Go decodes as Python does: one byte per character or UTF-8, and the made-up
-// names, whose bytes both leave as they are.
-var sameAsPython = regexp.MustCompile(
-	`^(us-ascii|ascii|utf-?8|iso-8859-([1-9]|1[0-6])|windows-125[0-8]|koi8-[ru]|x-unknown|unknown-8bit)$`)
+// sameAsPython are the charsets whose words Go decodes as Python does: one byte per character or UTF-8, the made-up
+// names, whose bytes both leave as they are, and the other names Python knows them by.
+var sameAsPython = regexp.MustCompile(`^(us-ascii|ascii|utf-?8|iso-8859-([1-9]|1[0-6])|windows-125[0-8]|koi8-[ru]|` +
+	`x-unknown|unknown-8bit|cp1252|latin1|iso8859-1|iso_8859-1|iso8859-15|latin9|macintosh|cp850)$`)
 
-// Word decodes one encoded word; false when it is none, or when Python might read another text out of it.
+// twoByte are charsets of more bytes per character: of a broken one Go and Python make different texts, and a byte of
+// ASCII one of them takes into a character the other may read on its own.
+var twoByte = regexp.MustCompile(`^(gb2312|gbk|gb18030|big5|shift_jis|euc-kr)$`)
+
+// ascii are the signs and control characters such a byte may be.
+func ascii(r rune) bool { return r < 0x20 || r == 0x7f || strings.ContainsRune(`<>@,:;[]\"()`, r) }
+
+// Word decodes one encoded word; false when it is none, or when Python might read another text out of it. Of a
+// two-byte charset the signs and control characters among its bytes are added to the text, wherever Go's decoder put
+// them.
 func Word(word string) (string, bool) {
 	text, rest, ok := encodedWord(word)
 	if !ok || rest != "" {
 		return "", false
 	}
 	charset, payload, _ := strings.Cut(word[2:], "?")
-	charset, _, _ = strings.Cut(charset, "*")
-	// What is no base64 Python makes other bytes of
-	if how, data, _ := strings.Cut(payload, "?"); strings.EqualFold(how, "b") {
-		if _, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSuffix(data, "?=")); err != nil {
+	charset, _, _ = strings.Cut(strings.ToLower(charset), "*")
+	how, data, _ := strings.Cut(payload, "?")
+	data = strings.TrimSuffix(data, "?=")
+	// What is no base64 Python makes other bytes of; padding left out it adds
+	if strings.EqualFold(how, "b") {
+		data = strings.TrimRight(data, "=")
+		if _, err := base64.RawStdEncoding.Strict().DecodeString(data); err != nil {
 			return "", false
 		}
 	}
-	return replaceInvalid([]byte(text)), sameAsPython.MatchString(strings.ToLower(charset))
+	text = replaceInvalid([]byte(text))
+	if !twoByte.MatchString(charset) {
+		return text, sameAsPython.MatchString(charset)
+	}
+	for _, c := range payloadBytes(how, data) {
+		if ascii(rune(c)) {
+			text += string(rune(c))
+		}
+	}
+	return text, true
+}
+
+// payloadBytes are the bytes of a word's text, encoded as how ("q" or "b") says; nil for another how.
+func payloadBytes(how, data string) []byte {
+	switch strings.ToLower(how) {
+	case "q":
+		raw := []byte{}
+		for i := 0; i < len(data); i++ {
+			switch {
+			case data[i] == '_':
+				raw = append(raw, ' ')
+			case data[i] == '=' && i+2 < len(data) && isHex(data[i+1]) && isHex(data[i+2]):
+				raw = append(raw, hexVal(data[i+1])<<4|hexVal(data[i+2]))
+				i += 2
+			default:
+				raw = append(raw, data[i])
+			}
+		}
+		return raw
+	case "b":
+		return decodeBase64([]byte(data))
+	}
+	return nil
 }
 
 // encodedWord reads the RFC 2047 word ("=?charset?q?text?=") at the start of v; rest is what follows it. Of UTF-8,
@@ -98,23 +142,8 @@ func encodedWord(v string) (text, rest string, ok bool) {
 		return "", "", false
 	}
 	charset, _, _ := strings.Cut(parts[0], "*")
-	var raw []byte
-	switch strings.ToLower(parts[1]) {
-	case "q":
-		for i, t := 0, parts[2]; i < len(t); i++ {
-			switch {
-			case t[i] == '_':
-				raw = append(raw, ' ')
-			case t[i] == '=' && i+2 < len(t) && isHex(t[i+1]) && isHex(t[i+2]):
-				raw = append(raw, hexVal(t[i+1])<<4|hexVal(t[i+2]))
-				i += 2
-			default:
-				raw = append(raw, t[i])
-			}
-		}
-	case "b":
-		raw = decodeBase64([]byte(parts[2]))
-	default:
+	raw := payloadBytes(parts[1], parts[2])
+	if raw == nil {
 		return "", "", false
 	}
 	switch strings.ToLower(charset) {

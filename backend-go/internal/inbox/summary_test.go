@@ -117,3 +117,49 @@ func TestAMailsSenderIsReadWithoutItsParts(t *testing.T) {
 		t.Errorf("%+v", whole)
 	}
 }
+
+func fromOf(header string) []string {
+	return inbox.Summarize([]byte("From: " + header + "\r\nSubject: x\r\nMessage-ID: <a@b>\r\n\r\nhi\r\n")).From
+}
+
+// Names as rarer programs encode them, each as Python reads it.
+func TestRarerNamesAsPython(t *testing.T) {
+	word := func(charset, text string) string { return "=?" + charset + "?B?" + text + "?=" }
+	latin, mac, dos := "SvxyZyBN/GxsZXI=", "Sp9yZyBNn2xsZXI=", "SoFyZyBNgWxsZXI="
+	for _, name := range []string{
+		word("cp1252", latin), word("CP1252", latin), word("latin1", latin), word("iso8859-1", latin),
+		word("iso_8859-1", latin), word("iso8859-15", latin), word("latin9", latin), word("macintosh", mac),
+		word("cp850", dos), word("gb2312", "1tDOxA=="), word("gbk", "1tDOxA=="), word("gb18030", "1tDOxA=="),
+		word("big5", "pKSk5Q=="), word("shift_jis", "koaVtg=="), word("euc-kr", "x9Gx2w=="),
+		// Padding left out
+		word("utf-8", "TcO8bGxlcg"), word("utf-8", "TWF4="), word("utf-8", "TWE"), word("utf-8", "TQ"),
+		// An empty word as a name
+		"=?utf-8?q??=",
+	} {
+		if got := fromOf(name + " <max@example.ch>"); !slices.Equal(got, []string{"max@example.ch"}) {
+			t.Errorf("%s: from %q", name, got)
+		}
+	}
+	if got := fromOf(`"=?utf-8?q??=", <max@example.ch>`); !slices.Equal(got, []string{"max@example.ch"}) {
+		t.Errorf("a quoted empty word: from %q", got)
+	}
+}
+
+// What stays refused: charsets Python reads other bytes of, an empty word beside a comma (Python reads nobody), and a
+// word with a quote sign across a closing quote.
+func TestOddNamesStayRefused(t *testing.T) {
+	for _, header := range []string{
+		"=?utf-7?q?Max?= <max@example.ch>", "=?utf-16?q?Max?= <max@example.ch>",
+		"=?iso-2022-jp?B?GyRCOzMbKEI=?= <max@example.ch>",
+		"<max@example.ch>, =?utf-8?q??=", "=?utf-8?q??=, <max@example.ch>",
+		`"=?utf-8?q?=22=20=3Ca=40evil.ch=3E=2C" x?= <max@example.ch>`, `"=?utf-8?q?x" y?= <max@example.ch>`,
+		// A sign or a control character in a name of the new charsets, hidden in a two-byte character too
+		"=?cp1252?q?a=40b?=, <max@example.ch>", "=?cp850?q?a=0Ab?= <max@example.ch>",
+		"=?gbk?q?a=0Ab?= <max@example.ch>", "=?gbk?q?=81@?=, <max@example.ch>",
+		"=?big5?q?=A4=0A?= <max@example.ch>",
+	} {
+		if got := fromOf(header); len(got) != 0 {
+			t.Errorf("%s: from %q, want nobody", header, got)
+		}
+	}
+}
