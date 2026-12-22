@@ -24,7 +24,7 @@ import (
 // AssetIn is an investment as sent. A lease: price is the down payment, purchase_date the lease start.
 type AssetIn struct {
 	Name          splitName         `json:"name"`
-	Price         float64           `json:"price" exclusiveMinimum:"0"`
+	Price         positiveAmount    `json:"price" exclusiveMinimum:"0"`
 	PurchaseDate  dayText           `json:"purchase_date"`
 	LifespanYears int               `json:"lifespan_years" minimum:"1" maximum:"100"`
 	OwnerID       *string           `json:"owner_id,omitempty" nullable:"true"`
@@ -54,7 +54,7 @@ func (a AssetIn) in() assets.In {
 		kind = assets.Purchased
 	}
 	return assets.In{
-		Name: string(a.Name), Price: a.Price, PurchaseDate: a.PurchaseDate.Date, LifespanYears: a.LifespanYears,
+		Name: string(a.Name), Price: float64(a.Price), PurchaseDate: a.PurchaseDate.Date, LifespanYears: a.LifespanYears,
 		OwnerID: a.OwnerID, SplitID: a.SplitID, Notes: a.Notes, TagIDs: a.TagIDs.V, Kind: kind,
 		LeaseRate: a.LeaseRate, LeaseMonths: a.LeaseMonths, LeaseFinal: a.LeaseFinal,
 	}

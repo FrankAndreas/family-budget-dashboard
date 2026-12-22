@@ -16,6 +16,7 @@ import (
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/stored"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/finance"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/money"
 )
 
 // strip is pydantic's strip_whitespace: Unicode's White_Space, so not U+001C to U+001F, which Python's str.strip takes.
@@ -93,8 +94,8 @@ func orNull(value *string) (out nullString) {
 	return out
 }
 
-// dayText is pydantic's date from a text: a day, or a day and time at midnight (numbers, its timestamps, are not
-// taken).
+// dayText is pydantic's date from a text, a day only: a day with a time is refused by the schema's format, also with a
+// midnight time, which pydantic takes (as it takes numbers, its timestamps).
 type dayText struct{ stored.Date }
 
 // UnmarshalJSON implements json.Unmarshaler.
@@ -114,6 +115,18 @@ func (d *dayText) UnmarshalJSON(raw []byte) error {
 // Schema implements huma.SchemaProvider.
 func (dayText) Schema(huma.Registry) *huma.Schema {
 	return &huma.Schema{Type: huma.TypeString, Format: "date"}
+}
+
+// positiveAmount is an amount above 0 (the field's tag) that is still above 0 in cents. Python takes one that rounds to
+// 0.00 and stores 0, and its lists then fail.
+type positiveAmount float64
+
+// Resolve implements huma.ResolverWithPath.
+func (a *positiveAmount) Resolve(_ huma.Context, path *huma.PathBuffer) []error {
+	if v := float64(*a); v > 0 && money.Cents(v) == 0 {
+		return []error{&huma.ErrorDetail{Location: path.String(), Message: "expected number > 0"}}
+	}
+	return nil
 }
 
 // personAmounts is {person's id: francs}, in the order it was added up.

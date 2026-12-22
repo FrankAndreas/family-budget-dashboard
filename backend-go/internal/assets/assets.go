@@ -179,14 +179,7 @@ type In struct {
 	LeaseFinal    *float64
 }
 
-func null(value *string) (out sql.NullString) {
-	if value != nil {
-		out.String, out.Valid = *value, true
-	}
-	return out
-}
-
-func deref(value *string) string { return null(value).String }
+func deref(value *string) string { return db.Null(value).String }
 
 func storedAmount(value *float64) (sql.NullInt64, error) {
 	if value == nil {
@@ -229,7 +222,7 @@ func row(ctx context.Context, tx *q.Queries, me *auth.User, in In, a *q.Asset) (
 	a.Name = sql.NullString{String: in.Name, Valid: true}
 	a.PurchaseDate = stored.NullDate{V: in.PurchaseDate, Valid: true}
 	a.LifespanYears = sql.NullInt64{Int64: int64(in.LifespanYears), Valid: true}
-	a.OwnerID, a.SplitID, a.Notes, a.Kind = null(in.OwnerID), null(in.SplitID), null(in.Notes), in.Kind
+	a.OwnerID, a.SplitID, a.Notes, a.Kind = db.Null(in.OwnerID), db.Null(in.SplitID), db.Null(in.Notes), in.Kind
 	return tags, nil
 }
 

@@ -141,3 +141,36 @@ func column(w *apitest.World, query string) []string {
 	}
 	return out
 }
+
+// Go only: Python answers 500 and changes nothing when a removed person's investment that has a tag is decided "delete"
+// (SQLAlchemy deletes the person before the investment: foreign key), so the table has no such case.
+func TestRemovalDeletesATaggedInvestment(t *testing.T) {
+	raw, err := os.ReadFile("testdata/removal.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table removalTable
+	if err := json.Unmarshal(raw, &table); err != nil {
+		t.Fatal(err)
+	}
+	w := apitest.New(t)
+	w.Exec("DELETE FROM users")
+	w.Exec("DELETE FROM categories")
+	for _, statement := range table.Setup {
+		w.Exec(statement)
+	}
+	w.Exec("INSERT INTO asset_tags (asset_id, tag_id) VALUES ('tv', 'garden')")
+	w.AddToHub("mum", "PARENT")
+	w.Client(w.AdminHeaders()).Do("DELETE", base+"/users/dad", M{"items": []M{
+		{"kind": "asset", "id": "car", "to": "owner:mum"}, {"kind": "asset", "id": "tv", "to": "delete"},
+		{"kind": "planned", "id": "phone", "to": "split:half"},
+	}}).Want(200)
+	for _, query := range []string{
+		"SELECT id FROM assets WHERE id = 'tv'", "SELECT asset_id FROM asset_tags WHERE asset_id = 'tv'",
+		"SELECT id FROM users WHERE id = 'dad'", "SELECT id FROM transactions WHERE asset_id = 'tv'",
+	} {
+		if got := column(w, query); len(got) != 0 {
+			t.Errorf("%s: %v", query, got)
+		}
+	}
+}

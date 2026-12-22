@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/amounts"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/q"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/stored"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
@@ -83,17 +84,17 @@ func year(ctx context.Context, tx *q.Queries, childID string, number int) ([]Chi
 			Name: c.Name.String, SystemKey: c.SystemKey.String, DefaultKey: c.DefaultKey.String,
 		})
 	}
+	items, lines, err := itemsAndLines(ctx, tx, found)
+	if err != nil {
+		return nil, err
+	}
 	out := []ChildCost{}
 	for _, t := range found {
 		if !t.Date.Valid {
 			return nil, errors.New("a booking without a date")
 		}
 		day := swisstime.Day(t.Date.V.Time).Format("2006-01-02")
-		items, err := tx.ItemsOfTransactions(ctx, []string{t.ID})
-		if err != nil {
-			return nil, err
-		}
-		if len(items) == 0 {
+		if len(items[t.ID]) == 0 {
 			category, ok := categories[t.CategoryID.String]
 			if !ok || category.Type.String != amounts.Expense {
 				continue
@@ -101,18 +102,14 @@ func year(ctx context.Context, tx *q.Queries, childID string, number int) ([]Chi
 			// A text a parent typed in the app; an imported line (a bank statement's text can hold a payer's name or
 			// account details) shows its category instead
 			text := t.Description.String
-			lines, err := tx.BankRowsOfTransactions(ctx, []sql.NullString{{String: t.ID, Valid: true}})
-			if err != nil {
-				return nil, err
-			}
-			if t.Reference.String != "" || len(lines) > 0 {
+			if t.Reference.String != "" || lines[t.ID] {
 				text = name(category)
 			}
 			amount := amounts.Cost(money.FromStored(t.Amount.Int64))
 			out = append(out, ChildCost{day, text, name(category), money.Cents(amount)})
 			continue
 		}
-		for _, item := range items {
+		for _, item := range items[t.ID] {
 			category, ok := categories[item.CategoryID]
 			if !ok {
 				return nil, errors.New("an item without a category")
@@ -123,6 +120,32 @@ func year(ctx context.Context, tx *q.Queries, childID string, number int) ([]Chi
 		}
 	}
 	return out, nil
+}
+
+// itemsAndLines are the bookings' receipt items, and which have a bank line.
+func itemsAndLines(ctx context.Context, tx *q.Queries, found []q.Transaction) (map[string][]q.TransactionItem, map[string]bool, error) {
+	items, lines := map[string][]q.TransactionItem{}, map[string]bool{}
+	for part := range slices.Chunk(found, db.Chunk) {
+		ids, nullable := make([]string, len(part)), make([]sql.NullString, len(part))
+		for i, t := range part {
+			ids[i], nullable[i] = t.ID, sql.NullString{String: t.ID, Valid: true}
+		}
+		rows, err := tx.ItemsOfTransactions(ctx, ids)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, item := range rows {
+			items[item.TransactionID] = append(items[item.TransactionID], item)
+		}
+		banked, err := tx.BankRowsOfTransactions(ctx, nullable)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, line := range banked {
+			lines[line.TransactionID.String] = true
+		}
+	}
+	return items, lines, nil
 }
 
 func total(costs []ChildCost) float64 {

@@ -2,8 +2,17 @@ package db
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"fmt"
 )
+
+// Null is a text column's value of a text that may be missing: nil is NULL.
+func Null(value *string) (out sql.NullString) {
+	if value != nil {
+		out.String, out.Valid = *value, true
+	}
+	return out
+}
 
 // NewID is a new row's id as Python makes it (str(uuid.uuid4())): random, lower case.
 func NewID() string {
