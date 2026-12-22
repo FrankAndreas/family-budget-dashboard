@@ -6,7 +6,7 @@ Date: 2026-12-22 · Size: **large / critical** (go-migration skill) · Status: w
 
 The NAS has 1.75 GB RAM and swaps. The family's apps move from Python to Go one by one, because the same work takes a
 fraction of the memory (inventory 76 → 9 MiB, hub ~100 → 22, brightville ~58 → 12.5 at rest). The budget is next. It is
-the largest so far (about 11,000 lines, 118 routes, 733 Python tests), and it holds the family's money.
+the largest so far (about 11,000 lines with its migrations, 118 routes, 733 Python tests), and it holds the family's money.
 
 ## Goals
 
@@ -29,7 +29,8 @@ the largest so far (about 11,000 lines, 118 routes, 733 Python tests), and it ho
 - A migration runner in Go. It comes with the first schema change after the switch.
 - Databases other than SQLite.
 - The converters in `tools/` (scripts for a computer, not part of the backend) and `tests/smoke_test.py`. They stay
-  Python, with their tests, also after Python's backend is gone.
+  Python, with their tests, also after Python's backend is gone. The two converter tests that import into the app
+  (`test_converters.py`) become Go tests that read files the converters made.
 
 ## Anti-goals (a failure even if it "works")
 
@@ -37,6 +38,7 @@ the largest so far (about 11,000 lines, 118 routes, 733 Python tests), and it ho
 - Somebody sees or changes money that Python would refuse them: privacy, shares, children, removed people.
 - An imported bank line or receipt that isn't recognised when it is imported again.
 - Personal text sent to the AI that Python holds back.
+- A scanned receipt lost: the paper is already thrown away.
 - Real data touched: the NAS database, `data/`, `backend/data`, `.env` files, real keys.
 
 ## Approaches
@@ -79,12 +81,14 @@ Commands: `serve`, `healthcheck`, `backup <path|->`, `restore <path|->`.
   enum names, JSON columns (`settings`, `split_shares`, `draft`, `attachment_names`) byte for byte, lower-case UUIDs.
 - One connection, foreign keys on. **No AI, hub or inventory call, no picture, PDF or file work while it is held or inside a
   transaction.**
-- A request saves once, after every check passed (`test_one_save_per_request`). A write finishes when the client hangs up.
+- A booking request saves once, after every check passed (`test_one_save_per_request`). Reading receipts saves in steps, as
+  today: the read is counted and the file kept before the AI is asked, and both stay when it fails. A write finishes when the client hangs up.
 
 ### Money and dates: what must match exactly
 
 - **Rounding.** Python's `round(x, 2)` rounds the exact binary value; `round(x * 100)` rounds halves to even. Go does the same
-  through two functions in one `money` package, and nothing else rounds.
+  in one `money` package, which also has the rounding to one decimal (ages, budget percentages); nothing else rounds.
+- **Exact decimals** where Python uses `Decimal`: the amounts of bank files and the sums of Migros articles.
 - **The same order of calculation in float64** as Python's code. Go may fuse `a*b+c` into one step on arm64, so products are
   written `float64(a*b)`. Python's `sum()` over floats compensates rounding errors; where the code uses it, Go has the
   same sum.
@@ -99,11 +103,14 @@ Commands: `serve`, `healthcheck`, `backup <path|->`, `restore <path|->`.
 
 - The hub client of the shared module, and on top of it, as in `auth.py`:
   - home only: a request with `Cf-Connecting-Ip` is never logged in;
-  - the last `hub_session` cookie counts, or `Authorization: Bearer`;
+  - `Authorization: Bearer` goes first, else the last `hub_session` cookie;
   - changes made with the cookie need `X-Requested-With: budget`;
   - `not_logged_in`, `csrf`, `no_access`, `hub_unavailable`, `read_only_child`, and `X-Hub-Renew`.
-- A dependent child reaches only `GET /api/v1/me` and `GET /api/v1/my-costs`. The rule sits before all routes, so a new
-  route is closed to them unless it is named.
+- A dependent child reaches only `GET /api/v1/me` and `GET /api/v1/my-costs`. The rule is part of the login
+  that every route uses, so a new route is closed to them unless it is named.
+- **Open without a login,** as today: `/`, `/health`, `GET /api/v1/hub` and `GET /api/v1/categories` (which uses the login's
+  language if there is one, and answers a dependent child too). `POST /api/v1/inbound` has its own secret. A test lists
+  all routes that answer without a login, so none is added by accident.
 - The people copied from the hub follow `hub_people.py`, including linking by name only at the first switch, swapped
   names, and a parent who becomes a child.
 - `privacy.py`'s access levels become one package that every route asks. A table test compares all combinations of role,
@@ -114,7 +121,7 @@ Commands: `serve`, `healthcheck`, `backup <path|->`, `restore <path|->`.
 - **Types** are told by content, as in `attachments.detect`; at most 10 MiB; files are stored under their id. Mails are
   downloads, never shown. Both sweeps and their one-hour rule stay.
 - **Photos** for the AI: at most 1600 px, JPEG quality 85. Thumbnails: 160 px, quality 80. Both through the shared `pictures`
-  module, one at a time, with its pixel limit.
+  module, one at a time, with at most 178,956,970 pixels (where Pillow refuses).
 - **PDFs:** `pdftotext` for the first 5 pages, keeping the layout (*my call*: an item and its price stay on one line). With an
   amount or more than 20 characters it counts as text; otherwise `pdftoppm` renders at most 5 pages, never larger than
   1600 px. One PDF at a time, 30 seconds and a size limit on the output, and a small environment without the app's
@@ -126,6 +133,9 @@ Commands: `serve`, `healthcheck`, `backup <path|->`, `restore <path|->`.
   payments between people are held back. Python's patterns know letters like `Ü` as letters (`\b`, `\w`); Go's
   `regexp` does not, so `\bÜberweisung` would never match. These filters get their own word borders and a test list with
   umlauts and accents, checked against Python.
+- **In PDF texts the filters are stricter than Python's** (*my call*, privacy before completeness). Keeping the layout puts
+  columns side by side, so `An:` can stand in the middle of a line and a phone number can have wide gaps. The filters
+  therefore also work after a gap, up to the next gap, and across wide spaces. Tested with two-column PDFs.
 - **The AI client:** same requests, limits, fallback without `response_format`, and fake (`RECEIPT_AI_FAKE=1`). Neither token,
   product ID, answer nor URL reaches a log or an answer. No redirects are followed.
 - **Reading scanned photos in the background:** one reader, oldest first, a limit per person, every 15 minutes and after an
@@ -163,7 +173,13 @@ All data is invented. Go runs only in Docker. Before building images, `/home` ne
 
 - `nas-update.sh` becomes brightville's version (`7d6810a`), adapted, with its test: it can switch both ways, backs up
   through either backend, returns to the old image and database if the new one doesn't get healthy, and survives a
-  power cut. Kept from today's script: a cut-off backup never looks finished, and the frontend restarts with a new backend.
+  power cut.
+- **Receipts survive a way back** (*my call*). The database backup doesn't hold the files, and a file without a row is swept
+  after an hour. So before the script puts an older database back, it copies all receipt files changed since that backup to
+  `db-backups/undone-files-…/`, and says so in its log. They stay until Andreas deletes them.
+- **Going back by hand never restores a database:** only the image name changes, and Python goes on with everything entered
+  since.
+- Kept from today's script: a cut-off backup never looks finished, and the frontend restarts with a new backend.
 - `docker-compose.yml`: a healthcheck that works with both, and `GOMEMLIMIT=64MiB`.
 - `README_DOCKER.md`, "Trying the Go backend": the steps, the way back, and a checklist (log in, book, split, import a bank
   file, scan a photo, open a PDF and a mail, compare balances with a note taken before, memory, next morning's log).
@@ -182,6 +198,8 @@ leaves the CI.
 - **Whole amounts are answered as `4`,** not `4.0`. To JavaScript it is the same number. The export and stored JSON keep `4.0`.
 - **Login comes before the body:** a broken body from somebody not logged in is a 401, not a 422.
 - **Photos stand upright** for the AI and in the scan list. Python ignores the phone's rotation mark, so some lie on their side.
+- **The AI client follows no redirects;** Python's did, with the token.
+- **More is removed from PDF texts** before they go to the AI (see Receipts).
 - **Pictures aren't byte-identical** to Pillow's, and PDF texts are spaced differently.
 - **The text about broken JSON in an import** names the line as today, but the reason in other words.
 - **Settings are read once at the start.** A `DATABASE_URL` that isn't SQLite, or an unknown schema version, stops the start.
