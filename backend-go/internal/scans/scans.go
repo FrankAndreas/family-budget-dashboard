@@ -84,13 +84,19 @@ type Photo struct {
 	Duplicate bool
 }
 
-// draftOf is the photo's draft, nil for none.
-func draftOf(photo q.InboxPhoto) (*draft.Draft, error) {
+// draftOf is the photo's draft, nil for none. One that can't be read is none: Python stores NaN and Infinity when the
+// AI answers them, which is no JSON, and one such photo must not take the others with it.
+func draftOf(photo q.InboxPhoto) *draft.Draft {
 	if !photo.Draft.Valid || photo.Draft.String == "null" {
-		return nil, nil
+		return nil
 	}
 	d := &draft.Draft{}
-	return d, json.Unmarshal([]byte(photo.Draft.String), d)
+	if err := json.Unmarshal([]byte(photo.Draft.String), d); err != nil {
+		// Without the error: it quotes what was read off the receipt
+		slog.Warn("A photo's draft can't be read", "photo", photo.ID)
+		return nil
+	}
+	return d
 }
 
 func photoOut(ctx context.Context, tx *q.Queries, me *auth.User, photo q.InboxPhoto, duplicate bool) (Photo, error) {
@@ -102,11 +108,7 @@ func photoOut(ctx context.Context, tx *q.Queries, me *auth.User, photo q.InboxPh
 	if taker != nil {
 		out.PersonName = &taker.Username
 	}
-	d, err := draftOf(photo)
-	if err != nil {
-		return out, err
-	}
-	if d != nil {
+	if d := draftOf(photo); d != nil {
 		if d.Shop != "" {
 			out.Shop = &d.Shop
 		}
@@ -124,15 +126,11 @@ type reading struct {
 
 // likelyDuplicates are the photos that repeat an earlier one, booked or not: the same picture, or the same shop, total
 // and date as read by the AI. The earliest stays the original, so deleting a duplicate is always safe.
-func likelyDuplicates(photos []q.InboxPhoto) (map[string]bool, error) {
+func likelyDuplicates(photos []q.InboxPhoto) map[string]bool {
 	files, readings, duplicates := map[string]bool{}, map[reading]bool{}, map[string]bool{}
 	for _, photo := range photos {
-		d, err := draftOf(photo)
-		if err != nil {
-			return nil, err
-		}
 		var made *reading
-		if d != nil {
+		if d := draftOf(photo); d != nil {
 			shop := pytext.Casefold(pytext.Strip(d.Shop))
 			if shop != "" && d.Total != nil && d.Date != "" {
 				made = &reading{shop, d.Date, d.Total.Value()}
@@ -146,7 +144,7 @@ func likelyDuplicates(photos []q.InboxPhoto) (map[string]bool, error) {
 			readings[*made] = true
 		}
 	}
-	return duplicates, nil
+	return duplicates
 }
 
 // Upload keeps a photo: its file first, then its row. manual: it is never sent to the AI. It goes through when the
@@ -203,10 +201,7 @@ func (s *Reader) List(ctx context.Context, me *auth.User) (out []Photo, err erro
 		if err != nil {
 			return err
 		}
-		duplicates, err := likelyDuplicates(photos)
-		if err != nil {
-			return err
-		}
+		duplicates := likelyDuplicates(photos)
 		for _, photo := range photos {
 			if photo.BookedAt.Valid {
 				continue
@@ -311,9 +306,7 @@ func (s *Reader) Open(ctx context.Context, me *auth.User, id string) (Opened, er
 		if err != nil {
 			return err
 		}
-		if out.Draft, err = draftOf(now); err != nil {
-			return err
-		}
+		out.Draft = draftOf(now)
 		return articlerules.ApplyToDraft(ctx, tx, out.Draft)
 	})
 	return out, err

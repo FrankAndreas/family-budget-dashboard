@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/mail"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pytext"
@@ -42,7 +44,15 @@ func clean(text string, limit int) string {
 
 // Summarize reads the mail's headers and attachment names.
 func Summarize(raw []byte) Summary {
-	message := mail.Parse(raw)
+	out := Headers(raw)
+	out.AttachmentNames = attachmentNames(raw)
+	return out
+}
+
+// Headers is the summary without the attachment names. It reads the mail's own headers only: for whether a mail is
+// taken, which costs the same however many parts it has.
+func Headers(raw []byte) Summary {
+	message := mail.ParseHeaders(raw)
 	header := func(name string) string { return clean(message.Header(name), maxText) }
 	out := Summary{From: senders(message.Values("From")), Subject: header("Subject"), AttachmentNames: []string{}}
 	if out.Subject == "" {
@@ -50,11 +60,6 @@ func Summarize(raw []byte) Summary {
 	}
 	if sent, ok := mail.Date(header("Date")); ok {
 		out.Sent = &sent
-	}
-	for _, part := range message.Walk() {
-		if name := part.Filename(); name != "" {
-			out.AttachmentNames = append(out.AttachmentNames, clean(name, maxName))
-		}
 	}
 	out.MessageID = header("Message-ID")
 	if out.MessageID == "" {
@@ -64,13 +69,23 @@ func Summarize(raw []byte) Summary {
 	return out
 }
 
+func attachmentNames(raw []byte) []string {
+	out := []string{}
+	for _, part := range mail.Parse(raw).Walk() {
+		if name := part.Filename(); name != "" {
+			out = append(out, clean(name, maxName))
+		}
+	}
+	return out
+}
+
 // token is a piece of an address header: a word (atom, quoted text or encoded word), or one of the signs that part them.
 type token struct {
 	sign  byte // 0 for a word
 	text  string
 	plain bool // a word that may be part of an address
-	// coded: an encoded word, which Python reads wherever it stands
-	coded bool
+	// risky: a word with an encoded one Python might read an address, or the end of one, out of
+	risky bool
 	// blank: something stands between this token and the one before
 	blank bool
 }
@@ -78,6 +93,24 @@ type token struct {
 var encodedWord = regexp.MustCompile(`^=\?[^?\s]*\?[qQbB]\?[^?\s]*(?: [^?\s]*)*\?=`)
 
 const signs = `<>@,:;[]\`
+
+var anyWord = regexp.MustCompile(`=\?[^?]*\?[qQbB]\?.*?\?=`)
+
+// odd says that an encoded word anywhere in the header, also in a comment or in quotes, is one Python may stumble over:
+// its charset is read differently, or a line break or another control character hides in it. Python then reads nobody.
+func odd(value string) bool {
+	return slices.ContainsFunc(anyWord.FindAllString(value, -1), func(word string) bool {
+		text, same := mail.Word(word)
+		return !same || strings.ContainsFunc(text, func(r rune) bool { return r < 0x20 || r == 0x7f })
+	})
+}
+
+// risky says that an encoded word holds a sign: standing alone, Python might read an address, or the end of one, out of
+// it.
+func risky(word string) bool {
+	text, _ := mail.Word(word)
+	return strings.ContainsFunc(text, func(r rune) bool { return strings.ContainsRune(signs+`"()`, r) })
+}
 
 // tokens cuts an address header; false for one that can't be read (an open quote or comment, a control character).
 func tokens(value string) (out []token, ok bool) {
@@ -122,14 +155,15 @@ func tokens(value string) (out []token, ok bool) {
 			if end >= len(value) {
 				return nil, false
 			}
-			out = append(out, token{text: value[i+1 : end], blank: blank})
+			text := value[i+1 : end]
+			out = append(out, token{text: text, risky: slices.ContainsFunc(anyWord.FindAllString(text, -1), risky), blank: blank})
 			i = end + 1
 		case strings.IndexByte(signs, c) >= 0:
 			out = append(out, token{sign: c, blank: blank})
 			i++
 		default:
 			if word := encodedWord.FindString(value[i:min(len(value), i+maxWord)]); word != "" {
-				out = append(out, token{coded: true, blank: blank})
+				out = append(out, token{risky: risky(word), blank: blank})
 				i += len(word)
 				break
 			}
@@ -155,18 +189,23 @@ func address(t []token) (string, bool) {
 	if len(t) != 3 || !t[0].plain || t[1].sign != '@' || !t[2].plain || t[1].blank || t[2].blank {
 		return "", false
 	}
-	// No name of a machine begins or ends with a dot, or has two together
+	// Bytes that are no text are no part of an address, nor is a blank of another alphabet (Python strips some)
 	domain := t[2].text
+	if both := t[0].text + domain; !utf8.ValidString(both) || strings.ContainsRune(both, utf8.RuneError) ||
+		strings.ContainsFunc(both, unicode.IsSpace) {
+		return "", false
+	}
+	// No name of a machine begins or ends with a dot, or has two together
 	if strings.HasPrefix(domain, ".") || strings.HasSuffix(domain, ".") || strings.Contains(domain, "..") {
 		return "", false
 	}
 	return pytext.Lower(t[0].text + "@" + domain), true
 }
 
-// hidden says whether Python might read an address in words that stand alone: an encoded one, or a quoted "@".
+// hidden says whether Python might read an address in words that stand alone: in an encoded one, or a quoted "@".
 func hidden(t []token) bool {
 	return slices.ContainsFunc(t, func(one token) bool {
-		return one.coded || !one.plain && strings.Contains(one.text, "@")
+		return one.risky || !one.plain && strings.Contains(one.text, "@")
 	})
 }
 
@@ -181,10 +220,11 @@ func words(t []token) bool {
 }
 
 // addresses are the addresses of one header: "address", or "name <address>", with commas between several. Anything
-// else (a group, a second "<>", an "@" in the name, a quoted, bracketed or encoded part of an address) is not read at all:
+// else (a group, a second "<>", another address as the name, a quoted, bracketed or encoded part of an address) is not
+// read at all:
 // Python's parser makes something of it, but not always the address the mail was sent from.
 func addresses(value string) ([]string, bool) {
-	if len(value) > maxAddresses {
+	if len(value) > maxAddresses || odd(value) {
 		return nil, false
 	}
 	all, ok := tokens(value)
@@ -207,11 +247,15 @@ func addresses(value string) ([]string, bool) {
 			for open < len(element) && element[open].sign != '<' {
 				open++
 			}
-			if open == len(element) || !words(element[:open]) {
+			if open == len(element) {
 				return nil, false
 			}
 			found, ok := address(element[open+1 : len(element)-1])
 			if !ok {
+				return nil, false
+			}
+			// "a@b.ch <a@b.ch>": some programs put the address where a name is missing
+			if name, same := address(element[:open]); !words(element[:open]) && !(same && name == found) {
 				return nil, false
 			}
 			out = append(out, found)
@@ -226,7 +270,8 @@ func addresses(value string) ([]string, bool) {
 	return out, true
 }
 
-// senders are the addresses of all From headers; none when one of them can't be read.
+// senders are the addresses of all From headers; none when one of them can't be read. Several headers never name one
+// sender: a mail has one From, and Python reads nobody out of most that have more.
 func senders(values []string) []string {
 	out := []string{}
 	for _, value := range values {
@@ -235,6 +280,9 @@ func senders(values []string) []string {
 			return []string{}
 		}
 		out = append(out, found...)
+	}
+	if len(values) > 1 && len(out) == 1 {
+		return []string{}
 	}
 	return out
 }

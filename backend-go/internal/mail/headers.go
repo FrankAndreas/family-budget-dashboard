@@ -3,6 +3,7 @@ package mail
 // A header's text and a date as Python's email package reads them.
 
 import (
+	"encoding/base64"
 	"regexp"
 	"slices"
 	"strconv"
@@ -16,7 +17,8 @@ const maxHeader = 20_000
 var insideWord = regexp.MustCompile(`=\?[^?]*\?[qQbB]\?.*\?=`)
 
 // decodeHeader is a header's text as Python's unstructured header: unfolded already, encoded words decoded (also in the
-// middle of a word), the blanks between two of them left out. Bytes that are no text of their charset become U+FFFD.
+// middle of a word), the blanks between two of them left out. Bytes that are no text of their charset become U+FFFD,
+// but only once the whole is put together: a character split over two words is one.
 func decodeHeader(v string) string {
 	var out, blanks strings.Builder
 	afterWord := false
@@ -50,14 +52,37 @@ func decodeHeader(v string) string {
 		}
 		out.WriteString(blanks.String())
 		blanks.Reset()
-		out.WriteString(replaceInvalid([]byte(v[:end])))
+		out.WriteString(v[:end])
 		afterWord, v = false, v[end:]
 	}
 	out.WriteString(blanks.String())
-	return out.String()
+	return replaceInvalid([]byte(out.String()))
 }
 
-// encodedWord reads the RFC 2047 word ("=?charset?q?text?=") at the start of v; rest is what follows it.
+// sameAsPython are the charsets whose words Go decodes as Python does: one byte per character or UTF-8, and the made-up
+// names, whose bytes both leave as they are.
+var sameAsPython = regexp.MustCompile(
+	`^(us-ascii|ascii|utf-?8|iso-8859-([1-9]|1[0-6])|windows-125[0-8]|koi8-[ru]|x-unknown|unknown-8bit)$`)
+
+// Word decodes one encoded word; false when it is none, or when Python might read another text out of it.
+func Word(word string) (string, bool) {
+	text, rest, ok := encodedWord(word)
+	if !ok || rest != "" {
+		return "", false
+	}
+	charset, payload, _ := strings.Cut(word[2:], "?")
+	charset, _, _ = strings.Cut(charset, "*")
+	// What is no base64 Python makes other bytes of
+	if how, data, _ := strings.Cut(payload, "?"); strings.EqualFold(how, "b") {
+		if _, err := base64.StdEncoding.Strict().DecodeString(strings.TrimSuffix(data, "?=")); err != nil {
+			return "", false
+		}
+	}
+	return replaceInvalid([]byte(text)), sameAsPython.MatchString(strings.ToLower(charset))
+}
+
+// encodedWord reads the RFC 2047 word ("=?charset?q?text?=") at the start of v; rest is what follows it. Of UTF-8,
+// ASCII and unknown charsets the text is the bytes as they are.
 func encodedWord(v string) (text, rest string, ok bool) {
 	word, rest, found := strings.Cut(v[2:], "?=")
 	if !found {
@@ -94,12 +119,12 @@ func encodedWord(v string) (text, rest string, ok bool) {
 	}
 	switch strings.ToLower(charset) {
 	// What isn't ASCII in an "ascii" word is read as UTF-8, as Python does
-	case "us-ascii", "ascii":
-		return replaceInvalid(raw), rest, true
+	case "us-ascii", "ascii", "utf-8", "utf8":
+		return string(raw), rest, true
 	}
 	text, err := decodeCharset(raw, charset)
 	if err != nil {
-		text = replaceInvalid(raw)
+		text = string(raw)
 	}
 	return text, rest, true
 }

@@ -636,3 +636,42 @@ func TestTheStopWaitsForTheSweep(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A request that uses up the stop's time is named as that, and the reader, long ended, is not said to be running still.
+func TestTheStopNamesOnlyWhatStillRuns(t *testing.T) {
+	environment(t)
+	t.Setenv("INBOUND_SECRET", "s")
+	logged := captureLog(t)
+	base, client, stop, ended := started(t)
+	// A mail whose body never ends
+	body, sending := io.Pipe()
+	t.Cleanup(func() { sending.Close() })
+	request, err := http.NewRequest(http.MethodPost, base+"/api/v1/inbound", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("X-Inbound-Secret", "s")
+	go func() {
+		if answer, err := client.Do(request); err == nil {
+			answer.Body.Close()
+		}
+	}()
+	// Returns once the body is being read
+	if _, err := sending.Write([]byte("From: ")); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	stop()
+	select {
+	case err := <-ended:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(stopWithin + 5*time.Second):
+		t.Fatal("not stopped")
+	}
+	if got := logged.String(); !strings.Contains(got, "Requests were still running") ||
+		strings.Contains(got, "Work beside the requests") {
+		t.Errorf("logged %q", got)
+	}
+}

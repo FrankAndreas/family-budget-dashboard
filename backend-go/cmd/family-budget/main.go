@@ -120,7 +120,13 @@ func serve(ctx context.Context, args []string) error {
 	})
 	// The scanned receipts are read now, every 15 minutes and after an upload, until the stop
 	deps.Scans.Start(ctx)
+	// Closed once the reader has ended. Watched from the start: a reader that ended long ago must not look like one that
+	// still runs when the requests have used up the stop's time
 	read := make(chan struct{})
+	go func() {
+		deps.Scans.Wait()
+		close(read)
+	}()
 	a := &app{
 		conn: conn, handler: api.New(deps),
 		background: []<-chan struct{}{daily, read},
@@ -129,10 +135,6 @@ func serve(ctx context.Context, args []string) error {
 		stop: func() {
 			deps.Scans.Cancel()
 			pdf.Default.Stop()
-			go func() {
-				deps.Scans.Wait()
-				close(read)
-			}()
 		},
 	}
 	return a.serve(ctx, listener, stopWithin)
