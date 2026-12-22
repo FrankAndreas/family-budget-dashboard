@@ -143,6 +143,8 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	s.tagRoutes()
 	s.accountRoutes()
 	s.splitRoutes()
+	s.articleRuleRoutes()
+	s.attachmentRoutes()
 	paths := s.api.OpenAPI().Paths
 	paths["/"] = paths["/{$}"]
 	delete(paths, "/{$}")

@@ -8,6 +8,7 @@
 Invented values only, and the same ones on every run (each table seeds its own random numbers).
 """
 
+import base64
 import json
 import os
 import random
@@ -31,10 +32,12 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "backend"))
 
 from fastapi import HTTPException  # noqa: E402
+from fastapi.responses import FileResponse  # noqa: E402
 from pydantic import TypeAdapter  # noqa: E402
+from python_multipart.multipart import parse_options_header  # noqa: E402
 from app import bank_csv, crud, database, emails, emails_api, finance, i18n, messages, models, money, names  # noqa: E402
 from app import privacy, reports  # noqa: E402
-from app import categories_api, ibans, rule_presets, schemas  # noqa: E402
+from app import attachments, categories_api, ibans, receipt_ai, rule_presets, schemas  # noqa: E402
 
 TABLES = {}
 
@@ -657,6 +660,121 @@ def catalog():
     i18n.set_current(None)
     args = [{"name": k, "int": v} if isinstance(v, int) else {"name": k, "text": str(v)} for k, v in SAMPLES.items()]
     return {"args": args, "catalog": texts, "filled": filled, "plurals": plurals}
+
+
+@table("attachments/testdata/detect.json")
+def detect():
+    """attachments.detect of a file's first bytes and name, and the name as attachments.store keeps it."""
+    heads = [b"", b"\xff\xd8\xff\xe0 jpeg", b"\xff\xd8", b"\x89PNG\r\n\x1a\n...", b"\x89PNG\n", b"%PDF-1.7\n", b" %PDF-"]
+    heads += [b"GIF89a", b"hello", b"PK\x03\x04", b"RIFF....WEBP"]
+    mails = [b"From: a@example.ch\r\n\r\nx", b"Subject: Quittung\n\n", b"subject:x", b"FROM: a", b"From:\n\n", b"Subject:   \r\n"]
+    mails += [b"From:\n a@example.ch\n", b"From: \n \t\n", b"From:\r x\r", b"From:\r\rSubject: y", b"From:\nSubject: y\n"]
+    mails += [b"From:\nFrom: a\n", b"To: a@example.ch\n\nFrom: b", b"body\nFrom: a", b"\nSubject: x", b"X-A: 1\nSubject: x"]
+    mails += [b"X A: 1\nSubject: x", b"Subject : x", b"From a@example.ch Mon\n", b"From a@example.ch\nSubject: x\n"]
+    mails += [b"X: 1\nFrom a\nSubject: x\n", b"X: 1\nFrom a\n", b": x\nSubject: y", b": x\n y\n", b" x\nSubject: y"]
+    mails += [b"\xef\xbb\xbfFrom: a", b"From: \xe4\n", b"Subject:\x0c\n", b"Subject:\x00", b"Fr\xf6m: a", b"From:\x0b"]
+    mails += [b"To: x\n Subject: y\n", b"MIME-Version: 1.0\nContent-Type: text/html\nSubject: x\n\n<p>"]
+    mails += [b"Subject:\nFrom a\n x\nTo: y\n", b"Subject:\n: x\n y\n"]
+    cases = []
+    names = ["beleg.eml", "BELEG.EML", "x.EmL", "beleg.txt", "eml", ".eml", "a.eml "]
+    for data, filename in [(h, "beleg.eml") for h in heads] + [(h, "beleg.jpg") for h in heads] + [
+        (m, "beleg.eml") for m in mails
+    ] + [(mails[0], name) for name in names]:
+        cases.append((data, filename))
+    stored = ["", "a/b.png", "a/", "/", "..", "a\\b.pdf", "x" * 205, "d/" + "ä" * 201, "😀" * 201, "a\nb"]
+    cases += [(b"%PDF-", name) for name in stored]
+    return {
+        "cases": [
+            {
+                "data": base64.b64encode(data).decode(),
+                "filename": filename,
+                "type": attachments.detect(data, filename),
+                "stored": os.path.basename(filename or "beleg")[:200],
+            }
+            for data, filename in cases
+        ]
+    }
+
+
+@table("api/testdata/served.json")
+def served():
+    """The Content-Disposition and the ETag that Starlette's FileResponse sends."""
+    texts = ["beleg.png", "", "Zürich %22Beleg%22.pdf", 'a "b".pdf', "a b", "a+b&c=d;e,f.pdf", "x'y(1).pdf", "a\\b"]
+    texts += ["100%.pdf", "a_b-1.2~.eml", "März.eml", "😀.png", "a\tb", "a#b?.png", "a:b@c!.png", "a*b$.png"]
+    dispositions = []
+    for name in texts:
+        for kind in ("inline", "attachment"):
+            response = FileResponse("x", media_type="image/png", filename=name, content_disposition_type=kind)
+            dispositions.append({"name": name, "type": kind, "header": response.headers["content-disposition"]})
+    rng = random.Random(16)
+    etags = []
+    times = [(0, 0), (1, 1), (1790000000, 0), (1790000000, 500000000), (1790000000, 999999999)]
+    times += [(rng.randrange(1, 2 * 10**9), rng.randrange(0, 10**9)) for _ in range(30)]
+    for seconds, nanos in times:
+        size = rng.randrange(0, 10**7)
+        response = FileResponse("x")
+        # st_mtime as os.stat makes it
+        stat = SimpleNamespace(st_size=size, st_mtime=seconds + nanos * 1e-9)
+        response.set_stat_headers(stat)
+        etags.append({"seconds": seconds, "nanos": nanos, "size": size, "etag": response.headers["etag"]})
+    return {"dispositions": dispositions, "etags": etags}
+
+
+@table("api/testdata/form_headers.json")
+def form_headers():
+    """A form part's Content-Disposition as python-multipart and Starlette read it: the name and the file's name."""
+    texts = ['form-data; name="file"; filename="a.pdf"', 'form-data; name="file"', "form-data", "form-data;",
+             'form-data; name=file; filename=a b.pdf', 'FORM-DATA; NAME="file"; FileName="A.pdf"',
+             'form-data; filename="a;b.pdf"; name="file"', 'form-data; name="file"; filename="a\\"b.pdf"',
+             'form-data; name="file"; filename="a\\\\b.pdf"', 'form-data; name="file"; filename=""',
+             "form-data; name=\"file\"; filename*=utf-8''a.pdf", 'form-data; name="file"; filename="%22.pdf"',
+             'form-data; name="file"; filename="C:\\t\\z.pdf"', 'form-data; name="file"; filename="\\\\h\\s\\z.pdf"',
+             'form-data; name="file"; filename="Zürich.pdf"', 'form-data ; name = "file" ; filename = "a.pdf" ',
+             'form-data; name="a"; name="file"', 'form-data; name="file"; filename="a.pdf', 'form-data; name="file";; filename=x',
+             'form-data; name="file"; filename="a" b"; x=1', 'form-data; name; filename']
+    raws = [t.encode("utf-8") for t in texts] + [b'form-data; name="file"; filename="\xe4.pdf"']
+    cases = []
+    for raw in raws:
+        _, options = parse_options_header(raw.decode("latin-1"))
+
+        def decoded(value):
+            if value is None:
+                return None
+            try:
+                return value.decode("utf-8")
+            except UnicodeDecodeError:
+                return value.decode("latin-1")
+
+        cases.append(
+            {
+                "header": base64.b64encode(raw).decode(),
+                "name": decoded(options.get(b"name")),
+                "filename": decoded(options.get(b"filename")),
+            }
+        )
+    return {"cases": cases}
+
+
+@table("draft/testdata/drafts.json")
+def drafts():
+    """receipt_ai.parse's draft as it is stored, and floats as json.dumps writes them."""
+    categories, tags = {"groceries": "c1", "clothing": "c2"}, {"velo": "t1", "sport": "t2"}
+    answers = [
+        {"shop": "Migros", "date": "2026-10-20", "total": 83.40,
+         "items": [{"name": "Brot", "amount": 3.5, "category": "Groceries", "tags": ["Velo", "velo", "Sport"]},
+                   {"name": "Hose", "amount": "79,90", "category": "nope"}]},
+        {"total": 4, "items": [{"name": "Brot", "amount": 4}]},
+        {"shop": "Zürich", "total": 0, "items": [{"amount": 0}, {"amount": None}, {"amount": "-0.001"}]},
+        {"total": None, "items": [{"amount": 1}]},
+        {},
+        {"total": -0.001, "items": []},
+        {"total": "CHF 1'234.50", "items": [{"name": "x", "amount": -2}]},
+        {"total": 0.0, "items": [{"amount": 0.0}]},
+    ]
+    found = [{"stored": json.dumps(receipt_ai.parse(json.dumps(a), categories, tags, "u"))} for a in answers]
+    rng = random.Random(17)
+    values = [0.0, -0.0, 4.0, 3.5, 83.4, -2.0, 0.01, 1e-05, 1e16, 123456789.12, *amounts_like(rng, 20)]
+    return {"drafts": found, "numbers": [{"in": v, "text": json.dumps(v)} for v in values]}
 
 
 def main(wanted):

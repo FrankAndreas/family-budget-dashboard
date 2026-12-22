@@ -36,3 +36,15 @@ tests/test_api.py::TestTransactionManagement::test_account_balance_update — ta
 tests/test_api.py::TestTransactionManagement::test_get_transactions — task 6
 tests/test_api.py::TestBudgetManagement::test_create_budget — task 8
 tests/test_api.py::TestBudgetManagement::test_get_budgets — task 8
+tests/test_attachments.py::test_store_and_fetch_a_photo — task 6
+tests/test_attachments.py::test_pending_attachment_is_linked_when_booking — task 6
+tests/test_attachments.py::test_someone_elses_pending_attachment_is_refused — task 6
+tests/test_attachments.py::test_deleting_the_booking_deletes_the_file — task 6
+tests/test_attachments.py::test_upload_a_pending_attachment_for_a_new_booking — task 6
+tests/test_article_suggestions.py::test_receipt_form_booking_suggests — task 6
+tests/test_article_suggestions.py::test_editing_a_receipt_updates_its_suggestion — task 6
+tests/test_receipt_model.py::test_deleting_a_booking_deletes_its_items_tags_and_attachment_rows — task 6
+tests/test_attachments.py::test_removing_the_uploader_keeps_the_receipt_on_someone_elses_booking — task 7
+tests/test_receipt_model.py::test_removing_a_person_clears_their_items — task 7
+tests/test_article_suggestions.py::test_ai_draft_takes_the_rule — task 9
+tests/test_article_suggestions.py::test_scanned_photo_opened_after_a_new_rule — task 10

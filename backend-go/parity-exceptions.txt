@@ -16,6 +16,9 @@ tests/test_database.py::test_category_keys_migration  Alembic migration 0006
 tests/test_database.py::test_start_view_moves_to_its_own_column  Alembic migration 0024
 tests/test_default_category_names.py::test_migration_gives_untouched_defaults_their_key  Alembic migration 0010
 tests/test_account_iban.py::test_migration_0012  Alembic migration 0012
+tests/test_article_rules.py::test_migration_0020_up_and_down  Alembic migration 0020
+tests/test_article_rules.py::test_migration_0021_keeps_the_first_of_two_rules  Alembic migration 0021
+tests/test_article_suggestions.py::test_migration_0022  Alembic migration 0022
 
 # Two Python files have a test of this name
 tests/test_system_category_names.py::test_both_names_are_reserved = TestBothNamesOfALockedCategoryAreReserved
