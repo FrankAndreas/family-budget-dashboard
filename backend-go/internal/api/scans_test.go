@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -692,5 +693,66 @@ func TestTheStoredDraftIsPythons(t *testing.T) {
 		`{"name": "Zopf", "amount": 2.95, "category_id": "` + other + `", "tag_ids": []}], "difference": 0.05}`
 	if stored != want {
 		t.Errorf("%s\nwant %s", stored, want)
+	}
+}
+
+// Python stores a draft with NaN or Infinity when the AI answers them. Such a row is shown without what was read; the
+// others are listed as ever.
+func TestAnUnreadableDraftDoesNotBreakTheList(t *testing.T) {
+	w, _ := photoWorld(t)
+	mum := w.Register("mum", "PARENT").Headers
+	broken, good := scanned(w, mum, "ONE")["id"].(string), scanned(w, mum, "TWO")["id"].(string)
+	for _, total := range []string{"NaN", "Infinity"} {
+		w.Exec("UPDATE inbox_photos SET draft = ? WHERE id = ?",
+			`{"shop": "Migros", "date": "2026-10-20", "total": `+total+`, "items": [], "difference": 0}`, broken)
+		rows := photos(w, mum)
+		wantIDs(t, rows, broken, good)
+		if rows[0]["shop"] != nil || rows[0]["total"] != nil || rows[1]["shop"] != "Migros" {
+			t.Errorf("%s: %v", total, rows)
+		}
+		if got := opened(w, mum, broken); got["draft"] != nil {
+			t.Errorf("%v", got)
+		}
+	}
+	// Also when it was booked long ago: the list reads it to find duplicates
+	w.Exec("UPDATE inbox_photos SET booked_at = taken_at WHERE id = ?", broken)
+	wantIDs(t, photos(w, mum), good)
+}
+
+// A person's upload that needs the picture slot (reading a receipt) waits for the picture being worked on, not for the
+// row of photos behind it.
+func TestAnUploadDoesNotWaitForARowOfPhotos(t *testing.T) {
+	w, fake := photoWorld(t)
+	mum := w.Register("mum", "PARENT").Headers
+	large, mine := apitest.Picture(3000, 2000), apitest.Labeled("mine")
+	fake.down(true)
+	for range 6 {
+		scan(w, mum, large, "scan.jpg").Want(http.StatusOK)
+	}
+	fake.down(false)
+	w.Exec("UPDATE inbox_photos SET read_state = 'waiting'")
+	// The photos prepared by the reader
+	var prepared atomic.Int32
+	begun, once := make(chan struct{}), sync.Once{}
+	real := w.Scans.AI.Prepare
+	w.Scans.AI.Prepare = func(ctx context.Context, name string, data []byte) ([]ai.Part, error) {
+		if name == "mine.png" {
+			return real(ctx, name, data)
+		}
+		once.Do(func() { close(begun) })
+		defer prepared.Add(1)
+		return real(ctx, name, data)
+	}
+	w.Scans.Wake()
+	<-begun
+	w.Client(mum).Upload(readPath, "mine.png", mine).Want(http.StatusOK)
+	// The one in work, and one more if it ended before the upload had arrived; one more again may have been prepared
+	// while the AI's answer to the upload was on its way
+	if n := prepared.Load(); n > 3 {
+		t.Errorf("%d photos were prepared first", n)
+	}
+	w.Scans.Wait()
+	if n := prepared.Load(); n != 6 {
+		t.Errorf("%d photos prepared", n)
 	}
 }

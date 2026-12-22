@@ -800,6 +800,18 @@ FROM_HEADERS = [
     "a@example.ch\\", "Name: <a@example.ch>", "a @ example.ch", '"a b"@example.ch', "a@[1.2.3.4]",
     "Max [Privat] <a@example.ch>", "=?utf-8?b?YUBiLmNo?=, a@example.ch", '"x@evil.ch", a@example.ch',
     "=?utf-8?q?=3E <a@example.ch>",
+    # The address as the name: the same one, another case, another one, two of them
+    "max@example.ch <max@example.ch>", "Max@Example.CH <max@example.ch>", "max@example.ch <MAX@EXAMPLE.CH>",
+    "a@evil.ch <max@example.ch>", "max@example.ch <max@example.ch>, dad@example.ch",
+    "max@example.ch, max@example.ch <max@example.ch>", "max@example.ch max@example.ch <max@example.ch>",
+    # An encoded word beside a comma
+    "=?utf-8?q?M=C3=BCller?=, Max <a@example.ch>", "Max, =?utf-8?q?M=C3=BCller?= <a@example.ch>",
+    "=?iso-8859-1?q?M=FCller?= , Max <a@example.ch>", "=?utf-8?q?c=40evil.ch?=, Max <a@example.ch>",
+    "=?utf-8?q?=22?=, Max <a@example.ch>", "=?utf-7?q?c+AEA-evil.ch?=, Max <a@example.ch>",
+    # An encoded word Python may stumble over, before the address, in a comment and in quotes
+    "=?utf-8?q?=0A?= <a@example.ch>", "Max (=?utf-8?q?=0A?=) <a@example.ch>", '"=?utf-8?q?=0A?=" <a@example.ch>',
+    "=?utf-7?q?+AAo-?= <a@example.ch>", "=?utf-16?q?=00@?= <a@example.ch>", "=?iso-2022-jp?q?=1B$B?= <a@example.ch>",
+    "=?koi8-r?q?=ED=C1=CB=D3?= <a@example.ch>", '"=?utf-8?q?=40?=", a@example.ch', "=?utf-8?b?=2E?= <a@example.ch>",
     # Read by neither
     "a@example.ch.", "a@.example.ch", "a@example..ch",
 ]
@@ -811,6 +823,10 @@ SUBJECTS = [
     "x" * 400, "\u00e4" * 400, "=?utf-8?q?a b?=", "=?UTF-8*de?q?x?=", "\ufffd x", "=?utf-8?q?x?==?utf-8?q?y?=",
     "=?cp850?q?=81?=", "=?unknown-8bit?q?=C3=BC?=", "=??q?x?=", "=?utf-8?x?abc?=", "=?utf-8?q?=C3?=",
     "=?windows-1252?q?=80_5.-?=", "=?us-ascii?q?=C3=BC?=", "?= =? =?utf-8?q? a", "=?utf-8?q?a?= ",
+    # A letter split over two words, and over a word and what follows it
+    "=?utf-8?q?=C3?= =?utf-8?q?=BC?=", "=?utf-8?b?ww==?= =?utf-8?b?vA==?=", "=?utf-8?q?=E2=82?= =?utf-8?q?=AC?= 5",
+    "=?utf-8?q?=C3?= x =?utf-8?q?=BC?=", "=?us-ascii?q?=C3?= =?utf-8?q?=BC?=", "=?x-unknown?q?=C3?= =?utf-8?q?=BC?=",
+    "=?iso-8859-1?q?=C3?= =?utf-8?q?=BC?=",
 ]
 
 DATES = [
@@ -819,6 +835,28 @@ DATES = [
     "22 October 2026 18:30:00 CEST", "22 Oct 2026 18:30:00 (CEST)", "Do, 22 Okt 2026 18:30:00 +0200",
     "22 Oct 2026 24:00:00 +0200", "1 Jan 0001 00:00 +0100", "22 Oct 2026 18:30:00", "Oct 22 2026 18:30:00 EDT",
     "22 Oct 99 18:30:00 -0500", "Thursday, 22-Oct-26 18:30:00 GMT", "22 Oct 2026", "", "1 Jan 2026 0:0 +0560",
+]
+
+# The first three took a stranger for Max
+ODD_LINES = [
+    'From: "a@evil.ch\n:\n " <max@example.ch>\n\n', 'From: "a@evil.ch\nFrom x\n " <max@example.ch>\n\n',
+    "From:\n:\n <max@example.ch>\n\n", "From: a@evil.ch\n:x\n\t<max@example.ch>\n\n",
+    "From: max@example.ch\n:\n , a@evil.ch\n\n", "From: max@example.ch\nFrom x\n , a@evil.ch\n\n",
+    "From: max@example.ch\n: x\n:\n\t.evil.ch\nSubject: s\n\n", "Subject: a\n:\n b\nFrom: max@example.ch\n\n",
+    "\nFrom: max@example.ch\n\n", " \nFrom: max@example.ch\n\n", "From x\n <a@evil.ch>\nFrom: max@example.ch\n\n",
+    "From:\n\t<max@example.ch>\n\n", "From: Max\n\t <max@example.ch>\n\n", "From: max@example\n\t.ch\n\n",
+    'From: "a@evil.ch\r:\r " <max@example.ch>\r\r', 'From: "a@evil.ch\r\n:\r\n " <max@example.ch>\r\n\r\n',
+    "From: max@example.ch\r , a@evil.ch\r\r", "From: max@example.ch\rFrom: a@evil.ch\r\r",
+    "From: max@example.ch\nSubject: s\nFrom: a@evil.ch\n\n", "From: max@example.ch\n\nFrom: a@evil.ch\n",
+    "From : a@evil.ch\n <x>\nFrom: max@example.ch\n\n", "From: max@example.ch\nFrom x\n\n",
+    "Subject: s\nFrom x\nFrom: max@example.ch\n\n",
+    "Content-Type: message/rfc822\n\nFrom: max@example.ch\n\n",
+    "From: a@evil.ch\nContent-Type: multipart/mixed; boundary=B\n\n--B\nFrom: max@example.ch\n\nx\n--B--\n",
+    "Content-Type: message/rfc822\nFrom x\nContent-Disposition: attachment; filename=a.eml\n\nSubject: s\n\n",
+    # Several From headers, one of them empty or unreadable: Python reads nobody
+    "From:\nFrom: max@example.ch\n\n", "From: max@example.ch\nFrom: \n\n", "From:\nfrom:  \nFrom: max@example.ch\n\n",
+    'From: "\nFrom: max@example.ch\n\n', "From: max@example.ch\nFrom: undisclosed:;\n\n",
+    "From: max@example.ch\nFrom: junk\n\n",
 ]
 
 PART_HEADERS = [
@@ -881,7 +919,10 @@ def mail_summaries():
         ("bytes that are no UTF-8", b"From: M\xfcller <a@example.ch>\nSubject: Z\xfcrich \xff\xfe\n\n"),
         ("a message as the body", b"Content-Type: message/rfc822\n\nContent-Disposition: attachment; filename=in.pdf\n\n"),
         ("empty", b""),
+        ("an address with a byte that is no UTF-8", b"From: \xffmax@example.ch\n\n"),
+        ("an address with a blank of another alphabet", "From: \u0085.max@example.ch\n\n".encode()),
     ]
+    raws += [(f"lines {v!r}", v.encode()) for v in ODD_LINES]
     cases = []
     for name, raw in raws:
         found = inbox.summary(raw)

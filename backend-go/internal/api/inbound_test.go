@@ -6,6 +6,7 @@ package api_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"io"
@@ -408,4 +409,58 @@ func TestInboundThroughTheTunnel(t *testing.T) {
 	mailStatus(t, w.Client(outside).Do(http.MethodPost, inboundPath, raw), "stored")
 	outside["X-Inbound-Secret"] = "wrong"
 	w.Client(outside).Do(http.MethodPost, inboundPath, raw).Want(http.StatusUnauthorized)
+}
+
+// Go only: a line that is left out ends the header before it, so what is folded under it names nobody (Python drops it
+// too). The address in it is a family member's, the one Python reads a stranger's.
+func TestACraftedFromIsNotTakenForAMember(t *testing.T) {
+	w := apitest.New(t, receiving)
+	registered(w, "max", "max@example.ch")
+	for _, raw := range []string{
+		"From: \"a@evil.ch\n:\n \" <max@example.ch>\n\n",
+		"From: \"a@evil.ch\nFrom x\n \" <max@example.ch>\n\n",
+		"From:\n:\n <max@example.ch>\n\n",
+		"From: \"a@evil.ch\r\n:\r\n\t\" <max@example.ch>\r\n\r\n",
+		"From: \"a@evil.ch\r:\r \" <max@example.ch>\r\r",
+		"From:\nFrom: max@example.ch\n\n",
+		"From: max@example.ch\nFrom: \"\n\n",
+	} {
+		w.PostMail([]byte(raw), secret).Want(http.StatusForbidden)
+	}
+	if len(entries(w)) != 0 || len(inboxFiles(w)) != 0 {
+		t.Error("a mail was taken")
+	}
+}
+
+// Some programs put the address where a name is missing, without quotes. Only the address itself may stand there.
+func TestTheAddressAsTheName(t *testing.T) {
+	w := apitest.New(t, receiving)
+	registered(w, "max", "max@example.ch")
+	registered(w, "dad", "dad@example.ch")
+	for i, c := range []struct {
+		from   string
+		status int
+	}{
+		{"max@example.ch <max@example.ch>", http.StatusOK},
+		{"MAX@Example.CH <max@example.ch>", http.StatusOK},
+		{"max@example.ch <Max@EXAMPLE.ch>", http.StatusOK},
+		{"a@evil.ch <max@example.ch>", http.StatusForbidden},
+		{"dad@example.ch <max@example.ch>", http.StatusForbidden},
+		{"max@example.ch <a@evil.ch>", http.StatusForbidden},
+		{"max@example.ch <max@example.ch>, dad@example.ch", http.StatusForbidden},
+		{"max@example.ch, max@example.ch <max@example.ch>", http.StatusForbidden},
+	} {
+		raw := apitest.Forwarded(apitest.Letter{Sender: c.from, MessageID: fmt.Sprintf("<%d@example.ch>", i)})
+		if got := w.PostMail(raw, secret); got.Status != c.status {
+			t.Errorf("%s: %d %s", c.from, got.Status, got.Body)
+		}
+	}
+	for _, e := range entries(w) {
+		if e.FromAddr != "max@example.ch" {
+			t.Errorf("%+v", e)
+		}
+	}
+	if len(entries(w)) != 3 {
+		t.Errorf("%d taken", len(entries(w)))
+	}
 }

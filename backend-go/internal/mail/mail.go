@@ -45,6 +45,12 @@ func Parse(raw []byte) *Part {
 	return parse(raw, 0, "text/plain", &left)
 }
 
+// ParseHeaders reads a mail's own headers and none of its parts.
+func ParseHeaders(raw []byte) *Part {
+	left := maxParts
+	return parse(raw, maxDepth, "text/plain", &left)
+}
+
 // Header is the first header of this name, its encoded words decoded; "" for none.
 func (p *Part) Header(name string) string {
 	v, ok := p.get(name)
@@ -87,6 +93,8 @@ func parse(raw []byte, depth int, kind string, left *int) *Part {
 	rest := raw
 	// Folded lines are collected and joined once: a header of many short lines costs no more than one long line
 	var folded []string
+	// open: the line before belongs to a header, which this one may continue
+	open := false
 	finish := func() {
 		if len(folded) > 0 {
 			p.headers[len(p.headers)-1].value += strings.Join(folded, "")
@@ -101,13 +109,14 @@ func parse(raw []byte, depth int, kind string, left *int) *Part {
 			break
 		}
 		if trimmed[0] == ' ' || trimmed[0] == '\t' {
-			// Before the first header it continues nothing: left out
-			if len(p.headers) > 0 {
+			// Before the first header, and after a line that is left out, it continues nothing and is left out too
+			if open {
 				folded = append(folded, string(trimmed))
 			}
 			rest = after
 			continue
 		}
+		open = false
 		// A mailbox's envelope line is no header
 		if bytes.HasPrefix(trimmed, []byte("From ")) {
 			rest = after
@@ -122,6 +131,7 @@ func parse(raw []byte, depth int, kind string, left *int) *Part {
 		if colon > 0 {
 			finish()
 			p.headers = append(p.headers, header{string(trimmed[:colon]), strings.TrimLeft(string(trimmed[colon+1:]), " \t")})
+			open = true
 		}
 		rest = after
 	}

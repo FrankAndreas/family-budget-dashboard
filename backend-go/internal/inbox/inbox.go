@@ -57,7 +57,7 @@ func (s Service) now() time.Time {
 // already. The file is written first, then its row. It goes through when the sender hangs up.
 func (s Service) Receive(ctx context.Context, raw []byte) (entry *q.InboxMail, err error) {
 	ctx = context.WithoutCancel(ctx)
-	mail := Summarize(raw)
+	mail := Headers(raw)
 	// Whether the mail is taken, asked before the file and again with the row
 	check := func(tx *q.Queries) (personID string, known bool, err error) {
 		var person *auth.User
@@ -83,7 +83,8 @@ func (s Service) Receive(ctx context.Context, raw []byte) (entry *q.InboxMail, e
 	if err != nil || known {
 		return nil, err
 	}
-	names, err := stored.Dumps(mail.AttachmentNames)
+	// Only now, for a mail that is taken: its parts
+	names, err := stored.Dumps(attachmentNames(raw))
 	if err != nil {
 		return nil, err
 	}
