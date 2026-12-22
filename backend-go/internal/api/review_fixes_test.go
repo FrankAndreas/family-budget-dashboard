@@ -1,6 +1,6 @@
 package api_test
 
-// tests/test_review_fixes.py: the fixes of the 2026-10 functional review. Removing people and budgets come later.
+// tests/test_review_fixes.py: the fixes of the 2026-10 functional review. Budgets come later.
 
 import (
 	"net/http"
@@ -146,4 +146,24 @@ func TestAccountRename(t *testing.T) {
 		t.Errorf("%v", response)
 	}
 	w.Client(dad).Put(accountsPath+"/"+account, M{"name": "x"}).Want(403)
+}
+
+// Only someone the family hub no longer lists can be deleted here
+func TestActiveParentProtected(t *testing.T) {
+	w := apitest.New(t)
+	parent := w.AdminHeaders()
+	id := w.UserID(parent, apitest.Admin)
+	w.Client(parent).Delete(base + "/users/" + id).Want(409)
+}
+
+func TestDeleteUserRemovesTheirData(t *testing.T) {
+	w := apitest.New(t)
+	parent := w.Register("p", "PARENT").Headers
+	child := w.Register("kid", "CHILD").Headers
+	account := w.CreateAccount(child, "Bank")
+	w.AddTransaction(child, account, w.CategoryID("Groceries"), 5, nil).Want(200)
+	kid := w.UserID(parent, "kid")
+	w.RemoveFromHub("kid")
+	w.Client(parent).Delete(base + "/users/" + kid).Want(200)
+	w.Client(parent).Get(base + "/accounts/" + account + "/transactions").Want(404)
 }

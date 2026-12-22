@@ -1,7 +1,4 @@
 # Python tests that wait for a later task of the port (file::test — task N); task N ports the test and removes the line.
-tests/test_budget_issues.py::test_items_only_of_people_one_sees — task 7
-tests/test_person_emails.py::test_removing_a_person_removes_their_addresses — task 7
-tests/test_shares.py::test_deleting_parent_removes_their_shares — task 7
 tests/test_shares.py::test_view_share_is_read_only — task 8
 tests/test_shares.py::test_edit_share_delegates — task 8
 tests/test_shares.py::test_budgets_belong_to_one_parent — task 8
@@ -13,7 +10,6 @@ tests/test_system_category_names.py::test_report_shows_the_german_name — task 
 tests/test_system_category_names.py::test_import_accepts_both_names — task 11
 tests/test_system_category_names.py::test_json_schema_keeps_the_english_names — task 11
 tests/test_system_category_names.py::test_preview_names_the_files_category_in_the_persons_language — task 11
-tests/test_tags.py::test_usage_counts_investments — task 7
 tests/test_account_iban.py::test_export_has_iban — task 8
 tests/test_rule_presets.py::test_presets_button — task 11
 tests/test_rule_presets.py::test_presets_for_a_new_family — task 11
@@ -24,8 +20,6 @@ tests/test_rule_presets.py::test_presets_parents_only — task 11
 tests/test_rule_presets.py::test_presets_categorise_bank_texts — task 11
 tests/test_api.py::TestBudgetManagement::test_create_budget — task 8
 tests/test_api.py::TestBudgetManagement::test_get_budgets — task 8
-tests/test_attachments.py::test_removing_the_uploader_keeps_the_receipt_on_someone_elses_booking — task 7
-tests/test_receipt_model.py::test_removing_a_person_clears_their_items — task 7
 tests/test_article_suggestions.py::test_ai_draft_takes_the_rule — task 9
 tests/test_article_suggestions.py::test_scanned_photo_opened_after_a_new_rule — task 10
 tests/test_transfers.py::TestImport::test_both_directions — task 11
@@ -39,17 +33,16 @@ tests/test_bank_rows.py::test_import_writes_bank_rows — task 11
 tests/test_bank_rows.py::test_normal_import_writes_none — task 11
 tests/test_bank_rows.py::test_linked_line_is_duplicate_on_reupload — task 11
 tests/test_bank_rows.py::test_unlinked_line_is_duplicate_on_reupload — task 11
+tests/test_removed_people.py::test_removed_not_listed — task 8
+tests/test_asset_purchase.py::test_analytics_spent_and_set_aside_per_tag — task 8
+tests/test_asset_purchase.py::test_lease_sets_aside_the_buy_out_only — task 8
+# Ported without the export's route: task 8 adds it
+tests/test_child_costs.py::test_child_cannot_change_anything — task 8
 tests/test_family.py::test_parent_and_child_budgets — task 8
-tests/test_family.py::test_deleting_child_keeps_tagged_expense — task 7
-tests/test_review_fixes.py::TestUserLifecycle::test_active_parent_protected — task 7
-tests/test_review_fixes.py::TestUserLifecycle::test_delete_user_removes_their_data — task 7
 tests/test_review_fixes.py::TestAccountsAndBudgets::test_budget_validation — task 8
 tests/test_review_fixes.py::TestAccountsAndBudgets::test_budget_edit_and_delete — task 8
-tests/test_items.py::test_shared_receipt_follows_items — task 7
 # Ported, but they put settlements and statement lines into the database by SQL (inserted, statement): the task named
 # puts the real route or upload in place.
-tests/test_transfers.py::TestSettleUpUnchanged::test_cannot_delete — task 7
-tests/test_transfers.py::TestSettleUpUnchanged::test_cannot_edit — task 7
 tests/test_transfers.py::TestEditAndDelete::test_delete_restores_balance — task 11
 tests/test_transfers.py::TestEditAndDelete::test_description_and_date_editable — task 11
 tests/test_transfers.py::TestEditAndDelete::test_amount_and_category_fixed — task 11

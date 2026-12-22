@@ -203,3 +203,16 @@ func TestEveryLinkOfATag(t *testing.T) {
 		}
 	}
 }
+
+// Settings warns before deleting a tag an investment uses
+func TestUsageCountsInvestments(t *testing.T) {
+	w := apitest.New(t)
+	mum := w.Register("mum", "PARENT").Headers
+	velo := addTag(w, mum, "Velo", nil).Want(200).JSON()["id"].(string)
+	addAsset(w, mum, M{"name": "Velo", "price": 1200, "purchase_date": "2025-04-01", "owner_id": w.UserID(mum, "mum"),
+		"tag_ids": []string{velo}}).Want(200)
+	got := w.Client(mum).Get(tags + "/usage").Want(200).JSON()[velo]
+	if want := map[string]any{"items": 0.0, "budgets": 0.0, "assets": 1.0, "article_rules": 0.0}; !reflect.DeepEqual(got, want) {
+		t.Errorf("%v", got)
+	}
+}

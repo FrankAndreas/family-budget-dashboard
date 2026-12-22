@@ -90,3 +90,11 @@ func MonthlyShares(ctx context.Context, tx *q.Queries, monthly float64, ownerID,
 	}
 	return finance.Amounts{}, nil
 }
+
+// UnlinkAndDeleteAsset deletes the investment; its follow-up expenses stay as normal expenses.
+func UnlinkAndDeleteAsset(ctx context.Context, tx *q.Queries, id string) error {
+	if err := tx.UnlinkAsset(ctx, text(id)); err != nil {
+		return err
+	}
+	return tx.DeleteAsset(ctx, id)
+}

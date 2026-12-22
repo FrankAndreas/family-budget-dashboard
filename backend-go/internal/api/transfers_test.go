@@ -1,7 +1,7 @@
 package api_test
 
-// tests/test_transfers.py. The files of its imports come in task 11 (pending-tests.txt); the bookings they and the
-// settlements make are put into the database here.
+// tests/test_transfers.py. The files of its imports come in task 11 (pending-tests.txt); the bookings they make are
+// put into the database here.
 
 import (
 	"testing"
@@ -21,7 +21,7 @@ func TestNewCategories(t *testing.T) {
 	}
 }
 
-// inserted is a booking of the category as an import or settlement makes it.
+// inserted is a booking of the category as an import makes it.
 func inserted(w *apitest.World, account, category string, cents int) string {
 	w.T.Helper()
 	id := db.NewID()
@@ -84,13 +84,19 @@ func TestFormCannotBookATransfer(t *testing.T) {
 func settled(t *testing.T) (*apitest.World, apitest.Headers, string) {
 	t.Helper()
 	w, mum, bank := mumWithAccount(t)
-	return w, mum, inserted(w, bank, "Settle up", 5000)
+	// Admin pays mum: her booking of the settlement
+	admin := w.AdminHeaders()
+	w.Client(admin).Post(base+"/settlements", M{
+		"from_user_id": w.UserID(mum, apitest.Admin), "to_user_id": w.UserID(mum, "mum"), "amount": 50,
+		"from_account_id": w.CreateAccount(admin, "Admin bank"), "to_account_id": bank,
+	}).Want(200)
+	return w, mum, listedTx(w, mum, bank, "")[0]["id"].(string)
 }
 
 func TestCannotDelete(t *testing.T) {
 	w, mum, transaction := settled(t)
 	wantDetail(t, deleteTx(w, mum, transaction), 400, "Undo the settlement in the Common tab instead")
-	if count(w, "transactions") != 1 {
+	if count(w, "transactions") != 2 || count(w, "settlements") != 1 {
 		t.Error("deleted")
 	}
 }

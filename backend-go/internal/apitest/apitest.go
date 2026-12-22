@@ -219,12 +219,13 @@ func (w *World) Register(name, role string) Person {
 	return person
 }
 
-// AddMember is a dependent child (no Jugendlohn) in the hub with access to the app; returns their id in the app.
-func (w *World) AddMember(name string) string {
+// AddMember is a dependent child (no Jugendlohn) in the hub with access to the app; returns their id in the app. by is
+// a parent with access, when Admin has none.
+func (w *World) AddMember(name string, by ...Headers) string {
 	w.T.Helper()
 	w.AddToHub(name, "CHILD")
 	// Asked by a parent, so the list takes the new child over
-	return w.UserID(w.AdminHeaders(), name)
+	return w.UserID(append(by, w.AdminHeaders())[0], name)
 }
 
 // RemoveFromHub: the hub no longer lists the person for this app; their data stays, hidden.

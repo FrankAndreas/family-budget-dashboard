@@ -163,10 +163,15 @@ func TestSharedReceiptFollowsItems(t *testing.T) {
 	booking := receiptOf(w, admin, w.CreateAccount(admin, "Bank"), []M{item("Brot", 10, groceries)},
 		M{"split_id": split["id"]}).Want(200).JSON()
 	updated := putTx(w, admin, booking["id"], M{"items": []M{item("Brot", 30, groceries)}}).Want(200).JSON()
-	// /common/balance comes in task 7, which computes the 15 and -15 from this: the booking keeps its split's percents
 	want := map[string]any{ids["Admin"]: 50.0, ids["mum"]: 50.0}
 	if updated["amount"] != -30.0 || updated["split_id"] != split["id"] || !reflect.DeepEqual(updated["split_shares"], want) {
 		t.Errorf("%v", updated)
+	}
+	if got := w.BalanceOf(admin, ids["Admin"]); got != 15 {
+		t.Errorf("Admin %v", got)
+	}
+	if got := w.BalanceOf(admin, ids["mum"]); got != -15 {
+		t.Errorf("mum %v", got)
 	}
 }
 

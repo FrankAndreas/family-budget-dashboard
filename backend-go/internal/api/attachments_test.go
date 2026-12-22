@@ -445,3 +445,23 @@ func TestARemovedPersonsReceiptsAreHidden(t *testing.T) {
 	w.Client(mum).Delete(attachmentsPath + "/" + id).Want(404)
 	wantFiles(w, id)
 }
+
+func TestRemovingTheUploaderKeepsTheReceiptOnSomeoneElsesBooking(t *testing.T) {
+	w := apitest.New(t)
+	admin := w.AdminHeaders()
+	mum := w.Register("mum", "PARENT").Headers
+	// Admin shares their finances with mum ("view and manage"), so mum can attach to admin's booking
+	share(w, admin, w.UserID(admin, "mum"), "EDIT").Want(200)
+	account, tx := booked(w, admin)
+	id := stored(w, mum, tx, "beleg.png", apitest.PNG)
+	mumID := w.UserID(admin, "mum")
+	w.RemoveIDFromHub(mumID)
+	w.Client(admin).Do("DELETE", base+"/users/"+mumID, M{"items": []M{}}).Want(200)
+	files := sub(listedTx(w, admin, account, "")[0], "attachments")
+	if len(files) != 1 || files[0]["id"] != id {
+		t.Errorf("%v", files)
+	}
+	if got := w.Client(admin).Get(attachmentsPath + "/" + id).Want(200).Body; !bytes.Equal(got, apitest.PNG) {
+		t.Errorf("%q", got)
+	}
+}
