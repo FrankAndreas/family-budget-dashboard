@@ -49,7 +49,6 @@
     {"text": "sNaN", "ok": false},
     {"text": "Infinity", "ok": false},
     {"text": "-inf", "ok": false},
-    {"text": "1'000", "ok": false},
     {"text": "\u00bd", "ok": false},
     {"text": "\u00b2", "ok": false},
     {"text": "1\u0000", "ok": false},

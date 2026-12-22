@@ -30,7 +30,8 @@ func supported(value string) (Lang, bool) {
 // The language of a context without one; nil: German
 var fallback atomic.Pointer[Lang]
 
-// SetDefault sets DEFAULT_LANGUAGE, once at the start: anything but "de" or "en" is German.
+// SetDefault sets DEFAULT_LANGUAGE, once at the start: anything but "de" or "en" is German. It is one setting for the
+// whole process: set it once per process, or once per test package, and never from parallel tests.
 func SetDefault(value string) {
 	lang, ok := supported(value)
 	if !ok {
