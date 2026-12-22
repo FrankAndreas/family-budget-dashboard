@@ -1,6 +1,6 @@
 # The budget's backend in Go — design
 
-Date: 2026-12-22 · Size: **large / critical** (go-migration skill) · Status: waiting for Andreas's approval
+Date: 2026-12-22 · Size: **large / critical** (go-migration skill) · Status: approved (2026-12-22)
 
 ## Why
 
