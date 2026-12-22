@@ -55,6 +55,13 @@ jobs:
           cd backend
           mypy app/ ../tools/ --ignore-missing-imports
       
+      # The Go backend's tests compare with tables made from this code (backend-go/*/testdata): a text or rule changed
+      # here alone fails
+      - name: The Go backend's tables are Python's
+        run: |
+          python scripts/python-values.py
+          git diff --exit-code -- backend-go/internal
+
       # The tests run the API in-process against a temporary SQLite database (see tests/conftest.py)
       - name: Run pytest
         run: |

@@ -15,7 +15,7 @@ import sys
 import tempfile
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,7 +30,7 @@ os.environ["DEFAULT_LANGUAGE"] = "de"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app import crud, finance, i18n, messages, models, money, names, reports  # noqa: E402
+from app import bank_csv, crud, finance, i18n, messages, models, money, names, reports  # noqa: E402
 
 TABLES = {}
 
@@ -110,14 +110,9 @@ def sums():
 
 @table("money/testdata/decimal.json")
 def decimals():
-    """bank_csv.number without its apostrophes (the caller's), and what bank_csv and migros_csv do with the result."""
-
-    def number(text):
-        try:
-            value = Decimal(text)
-        except InvalidOperation:
-            return None
-        return value if value.is_finite() else None
+    """bank_csv.number (its apostrophes are the caller's in Go, so no case has one: the bank import's tests have them),
+    and what bank_csv and migros_csv do with the result."""
+    number = bank_csv.number
 
     rng = random.Random(3)
     texts = ["0", "-0", "-0.00", "1", "-1", "+1", "84.30", "-84.3", ".5", "5.", "1e3", "1E+3", "-1.5e-3", " 12.5 "]
@@ -125,7 +120,7 @@ def decimals():
     texts += ["-0.005", "-0.001", "0.015", "1234567890123456789012345678.9", "9999999999999999999999999999.5"]
     texts += ["99999999999999999999999999995", "0.1234567890123456789012345678901234567890", "1e400", "-1e400"]
     texts += ["1e-400", "0e99999999", "", " ", "abc", "1,5", "1 000", "--1", "1.2.3", "e5", ".", "1e", "0x10"]
-    texts += ["NaN", "nan123", "sNaN", "Infinity", "-inf", "1'000", "\u00bd", "\u00b2", "1\u0000"]
+    texts += ["NaN", "nan123", "sNaN", "Infinity", "-inf", "\u00bd", "\u00b2", "1\u0000"]
     texts += [f"{v:.{rng.randrange(0, 6)}f}" for v in amounts_like(rng, 60)]
     parsed = []
     for text in texts:
@@ -196,6 +191,8 @@ def splits():
         {"expenses": [["a", 0.0, [["a", 50], ["b", 50]]]], "settlements": []},
         {"expenses": [["a", -0.001, [["b", 100]]]], "settlements": []},
         {"expenses": [], "settlements": [["a", "a", 5.0]]},
+        # A settled balance is 0, not -0: 0.10 and 0.20 owed, 0.30 settled (only "+ 0.0" makes the sum's -0 a 0)
+        {"expenses": [["b", 0.1, [["a", 100]]], ["b", 0.2, [["a", 100]]]], "settlements": [["a", "b", 0.3]]},
     ]
     for _ in range(80):
         expenses = [

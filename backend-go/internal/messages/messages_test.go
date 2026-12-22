@@ -115,11 +115,47 @@ func literal(arg ast.Expr) (string, bool) {
 	return text, err == nil
 }
 
+// built says whether the text is put together on the spot: with + or fmt.Sprintf.
+func built(arg ast.Expr) bool {
+	found := false
+	ast.Inspect(arg, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.BinaryExpr:
+			found = found || n.Op == token.ADD
+		case *ast.SelectorExpr:
+			if pkg, ok := n.X.(*ast.Ident); ok && pkg.Name == "fmt" && strings.HasPrefix(n.Sel.Name, "Sprint") {
+				found = true
+			}
+		}
+		return true
+	})
+	return found
+}
+
+func TestATextBuiltOnTheSpotIsSeen(t *testing.T) {
+	for source, want := range map[string]bool{
+		`fmt.Sprintf("no %s", x)`: true, `fmt.Sprint(x)`: true, `"a " + x`: true, `(x + "b")`: true,
+		`text`: false, `e.Detail`: false, `text(x)`: false,
+	} {
+		expr, err := parser.ParseExpr(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if built(expr) != want {
+			t.Errorf("built(%s) = %v", source, !want)
+		}
+	}
+}
+
 func TestNoErrorTextOutsideTheCatalog(t *testing.T) {
 	calls(t, func(where, pkg, name string, call *ast.CallExpr) {
 		if pkg == "apierr" && (name == "New" || name == "Coded") && len(call.Args) > 1 {
 			if text, ok := literal(call.Args[1]); ok {
 				t.Errorf("%s: %q written in the code instead of messages.Error", where, text)
+			}
+			// Python refuses f-strings too
+			if built(call.Args[1]) {
+				t.Errorf("%s: a text built in the code instead of messages.Error", where)
 			}
 		}
 	})
