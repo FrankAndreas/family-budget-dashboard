@@ -286,9 +286,10 @@ func isoformat(w When) string {
 	return wall.Format("2006-01-02T15:04:05") + zone
 }
 
-// Rows is one import row per line of a bank export. Values that can't be read stay as they are, for the import to
-// report. An error is what makes Python fail: a broken CSV, or a card line with a day there is none of.
-func Rows(text string) ([]Row, error) {
+// Rows is one import row per line of a bank export, the first keep of them. Values that can't be read stay as they are,
+// for the import to report. An error is what makes Python fail: a broken CSV, or a card line with a day there is none
+// of, wherever in the file it is.
+func Rows(text string, keep int) ([]Row, error) {
 	reader := NewReader(text, ';')
 	header, _, err := reader.Next()
 	if err != nil {
@@ -312,6 +313,13 @@ func Rows(text string) ([]Row, error) {
 		raw := map[string]string{}
 		for i := range min(len(header), len(values)) {
 			raw[header[i]] = pytext.Strip(values[i])
+		}
+		// Past the limit only the errors count: a small file of very many lines costs no memory
+		if len(out) >= keep {
+			if _, _, err := Clean(raw["text"]); err != nil {
+				return nil, err
+			}
+			continue
 		}
 		line, err := rowOf(raw, reader.Line)
 		if err != nil {

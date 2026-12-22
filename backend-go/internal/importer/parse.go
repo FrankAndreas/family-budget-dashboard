@@ -158,7 +158,7 @@ func Parse(ctx context.Context, file File) (rows []bankcsv.Row, bank bool, err e
 	start := strings.TrimLeftFunc(text, pytext.IsSpace)
 	switch {
 	case bank:
-		rows, err = bankcsv.Rows(text)
+		rows, err = bankcsv.Rows(text, MaxRows+1)
 	case strings.HasSuffix(pytext.Lower(file.Name), ".json") || strings.HasPrefix(start, "{") ||
 		strings.HasPrefix(start, "["):
 		rows, err = parseJSON(ctx, text)
