@@ -414,3 +414,33 @@ func TestAFormWithoutAFileComesBeforeTheBooking(t *testing.T) {
 	mum := w.Register("mum", "PARENT").Headers
 	w.Client(mum).Post(base+"/transactions/nope/attachments", nil).Want(422)
 }
+
+// Once booked, the uploader has no right of their own: the receipt follows the booking's account.
+func TestAnUploaderLosesABookedReceiptWithTheShare(t *testing.T) {
+	w := apitest.New(t)
+	mum, dad := w.Register("mum", "PARENT").Headers, w.Register("dad", "PARENT").Headers
+	_, tx := booked(w, mum)
+	dadID := w.UserID(mum, "dad")
+	share(w, mum, dadID, "EDIT").Want(200)
+	id := stored(w, dad, tx, "x.png", apitest.PNG)
+	w.Client(dad).Get(attachmentsPath + "/" + id).Want(200)
+	share(w, mum, dadID, "NONE").Want(200)
+	w.Client(dad).Get(attachmentsPath + "/" + id).Want(404)
+	w.Client(dad).Delete(attachmentsPath + "/" + id).Want(404)
+	w.Client(mum).Get(attachmentsPath + "/" + id).Want(200)
+	wantFiles(w, id)
+}
+
+func TestARemovedPersonsReceiptsAreHidden(t *testing.T) {
+	w := apitest.New(t)
+	mum, dad := w.Register("mum", "PARENT").Headers, w.Register("dad", "PARENT").Headers
+	_, tx := booked(w, dad)
+	id := stored(w, dad, tx, "x.png", apitest.PNG)
+	share(w, dad, w.UserID(dad, "mum"), "EDIT").Want(200)
+	w.Client(mum).Get(attachmentsPath + "/" + id).Want(200)
+	w.RemoveFromHub("dad")
+	w.Client(mum).Get(base + "/users").Want(200)
+	w.Client(mum).Get(attachmentsPath + "/" + id).Want(404)
+	w.Client(mum).Delete(attachmentsPath + "/" + id).Want(404)
+	wantFiles(w, id)
+}

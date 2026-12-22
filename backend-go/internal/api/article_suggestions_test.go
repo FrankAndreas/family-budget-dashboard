@@ -5,6 +5,7 @@ package api_test
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/apitest"
@@ -239,5 +240,54 @@ func TestTagAndCategoryDelete(t *testing.T) {
 	found := r.listed()
 	if len(found) != 1 || found[0]["name"] != "Windeln" || !reflect.DeepEqual(found[0]["tag_ids"], []any{}) {
 		t.Error(found)
+	}
+}
+
+// A receipt with one article on two lines, one as its rule says and one different, in both orders. Python fails on two
+// of these (rule last without a suggestion waiting, rule first with one: its session flushes too late); here the lines
+// count one after the other.
+func TestTwoLinesOfOneArticle(t *testing.T) {
+	for _, c := range []struct {
+		name               string
+		waiting, ruleFirst bool
+		made               int
+		suggested          string // the category of the suggestion left, "" for none
+	}{
+		{"rule, different", false, true, 1, "Other Expense"},
+		{"different, rule", false, false, 1, ""},
+		{"waiting; rule, different", true, true, 1, "Other Expense"},
+		{"waiting; different, rule", true, false, 1, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := ruleMum(t)
+			groceries := r.w.CategoryID("Groceries")
+			r.w.Client(r.mum).Post(rulesPath, map[string]any{"name": "Brot", "category_id": groceries}).Want(200)
+			if c.waiting {
+				r.suggest("mum", line("Brot", r.w.CategoryID("Healthcare")))
+			}
+			lines := []articlerules.Line{line("Brot", groceries), line("brot", r.w.CategoryID("Other Expense"), r.tag("Kinder"))}
+			if !c.ruleFirst {
+				slices.Reverse(lines)
+			}
+			if made := r.suggest("mum", lines...); made != c.made {
+				t.Errorf("made %d, want %d", made, c.made)
+			}
+			found, tags := r.listed(), 0
+			switch {
+			case c.suggested == "":
+				if len(found) != 0 {
+					t.Error(found)
+				}
+			case len(found) != 1 || found[0]["category"] != c.suggested:
+				t.Error(found)
+			default:
+				tags = 1
+			}
+			var links int
+			err := r.w.DB.QueryRow("SELECT count(*) FROM article_rule_suggestion_tags").Scan(&links)
+			if err != nil || links != tags {
+				t.Error(links, err)
+			}
+		})
 	}
 }

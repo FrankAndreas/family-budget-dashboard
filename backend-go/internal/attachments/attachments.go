@@ -61,7 +61,8 @@ func StoredName(filename string) string {
 }
 
 // Store keeps a file as me's attachment: of the booking, or pending (transactionID nil). The file is written first,
-// then its row; if the row fails, the file is removed. It goes through when the client hangs up.
+// then its row; if the row fails, the file is removed. It goes through when the client hangs up. The access to the
+// booking is asked again with the row: it may have gone while the file was read and written.
 func (s Service) Store(
 	ctx context.Context, me *auth.User, filename string, data []byte, transactionID *string,
 ) (row q.Attachment, err error) {
@@ -94,6 +95,15 @@ func (s Service) Store(
 		}
 	}()
 	err = db.InTx(ctx, s.DB, func(tx *q.Queries) error {
+		if transactionID != nil {
+			may, err := CanAccess(ctx, tx, me, *transactionID, true)
+			if err != nil {
+				return err
+			}
+			if !may {
+				return messages.Error(ctx, http.StatusNotFound, "transaction_not_found", nil)
+			}
+		}
 		return tx.InsertAttachment(ctx, q.InsertAttachmentParams(row))
 	})
 	if err != nil {

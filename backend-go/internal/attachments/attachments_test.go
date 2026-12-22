@@ -249,3 +249,29 @@ func TestASweepThatCannotReadRemovesNothing(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// The access is asked again where the row is written: a share may end, or the booking be deleted, while the file is
+// read and written.
+func TestStoreAsksTheAccessAgainWithItsRow(t *testing.T) {
+	w := newWorld(t)
+	w.Register("dad", "PARENT")
+	dad := auth.FromRow(w.Row("dad"))
+	gone := "gone"
+	for _, c := range []struct {
+		me      *auth.User
+		booking *string
+	}{{dad, &w.booking}, {w.me, &gone}} {
+		_, err := w.service.Store(t.Context(), c.me, "beleg.png", apitest.PNG, c.booking)
+		refusal(t, err, "Transaction not found")
+	}
+	var rows int
+	if err := w.DB.QueryRow("SELECT count(*) FROM attachments").Scan(&rows); err != nil || rows != 0 {
+		t.Error(rows, err)
+	}
+	if got := w.Files(); len(got) != 0 {
+		t.Error(got)
+	}
+	if _, err := w.service.Store(t.Context(), w.me, "beleg.png", apitest.PNG, &w.booking); err != nil {
+		t.Error(err)
+	}
+}
