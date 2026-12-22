@@ -1,0 +1,30 @@
+{
+  "categories": [
+    {"name": "Unsorted", "system_key": "UNSORTED", "default_key": "", "de": "Unsortiert", "en": "Unsorted", "all": ["Unsorted", "Unsortiert"]},
+    {"name": "Unknown expense", "system_key": "UNKNOWN_EXPENSE", "default_key": "", "de": "Unbekannte Ausgabe", "en": "Unknown expense", "all": ["Unbekannte Ausgabe", "Unknown expense"]},
+    {"name": "Other Income", "system_key": "OTHER_INCOME", "default_key": "", "de": "\u00dcbrige Einnahmen", "en": "Other Income", "all": ["Other Income", "\u00dcbrige Einnahmen"]},
+    {"name": "Settle up", "system_key": "SETTLE_UP", "default_key": "", "de": "Ausgleich", "en": "Settle up", "all": ["Ausgleich", "Settle up"]},
+    {"name": "Transfer", "system_key": "TRANSFER", "default_key": "", "de": "Umbuchung", "en": "Transfer", "all": ["Transfer", "Umbuchung"]},
+    {"name": "Lohn", "system_key": "", "default_key": "SALARY", "de": "Lohn", "en": "Salary", "all": ["Lohn", "Salary"]},
+    {"name": "Nebenerwerb", "system_key": "", "default_key": "FREELANCE", "de": "Nebenerwerb", "en": "Freelance", "all": ["Freelance", "Nebenerwerb"]},
+    {"name": "Kapitalertrag", "system_key": "", "default_key": "INVESTMENT", "de": "Kapitalertrag", "en": "Investment", "all": ["Investment", "Kapitalertrag"]},
+    {"name": "Geschenk", "system_key": "", "default_key": "GIFT", "de": "Geschenk", "en": "Gift", "all": ["Geschenk", "Gift"]},
+    {"name": "Lebensmittel", "system_key": "", "default_key": "GROCERIES", "de": "Lebensmittel", "en": "Groceries", "all": ["Groceries", "Lebensmittel"]},
+    {"name": "Miete", "system_key": "", "default_key": "RENT", "de": "Miete", "en": "Rent", "all": ["Miete", "Rent"]},
+    {"name": "Nebenkosten", "system_key": "", "default_key": "UTILITIES", "de": "Nebenkosten", "en": "Utilities", "all": ["Nebenkosten", "Utilities"]},
+    {"name": "Mobilit\u00e4t", "system_key": "", "default_key": "TRANSPORTATION", "de": "Mobilit\u00e4t", "en": "Transportation", "all": ["Mobilit\u00e4t", "Transportation"]},
+    {"name": "Freizeit", "system_key": "", "default_key": "ENTERTAINMENT", "de": "Freizeit", "en": "Entertainment", "all": ["Entertainment", "Freizeit"]},
+    {"name": "Gesundheit", "system_key": "", "default_key": "HEALTHCARE", "de": "Gesundheit", "en": "Healthcare", "all": ["Gesundheit", "Healthcare"]},
+    {"name": "Bildung", "system_key": "", "default_key": "EDUCATION", "de": "Bildung", "en": "Education", "all": ["Bildung", "Education"]},
+    {"name": "Kleidung", "system_key": "", "default_key": "CLOTHING", "de": "Kleidung", "en": "Clothing", "all": ["Clothing", "Kleidung"]},
+    {"name": "Ausw\u00e4rts essen", "system_key": "", "default_key": "DINING_OUT", "de": "Ausw\u00e4rts essen", "en": "Dining Out", "all": ["Ausw\u00e4rts essen", "Dining Out"]},
+    {"name": "\u00dcbrige Ausgaben", "system_key": "", "default_key": "OTHER_EXPENSE", "de": "\u00dcbrige Ausgaben", "en": "Other Expense", "all": ["Other Expense", "\u00dcbrige Ausgaben"]},
+    {"name": "R\u00fcckerstattungen", "system_key": "", "default_key": "REIMBURSEMENTS", "de": "R\u00fcckerstattungen", "en": "Reimbursements", "all": ["Reimbursements", "R\u00fcckerstattungen"]},
+    {"name": "Sport", "system_key": "", "default_key": "SPORT", "de": "Sport", "en": "Sport", "all": ["Sport"]},
+    {"name": "Kommunikation", "system_key": "", "default_key": "COMMUNICATION", "de": "Kommunikation", "en": "Communication", "all": ["Communication", "Kommunikation"]},
+    {"name": "Velo", "system_key": "", "default_key": "", "de": "Velo", "en": "Velo", "all": ["Velo"]},
+    {"name": "Essen", "system_key": "", "default_key": "NO_SUCH_KEY", "de": "Essen", "en": "Essen", "all": ["Essen"]},
+    {"name": "Mine", "system_key": "UNSORTED", "default_key": "GROCERIES", "de": "Unsortiert", "en": "Unsorted", "all": ["Mine", "Unsorted", "Unsortiert"]},
+    {"name": "Sport", "system_key": "", "default_key": "SPORT", "de": "Sport", "en": "Sport", "all": ["Sport"]}
+  ]
+}

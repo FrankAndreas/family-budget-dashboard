@@ -1,5 +1,11 @@
 # Python tests that wait for a later task of the port (file::test — task N); task N ports the test and removes the line.
-tests/test_database.py::TestMoney::test_round_trip — task 2
 tests/test_database.py::TestBalances::test_sum_of_transactions — task 6
 tests/test_database.py::TestMoney::test_exact_sums — task 6
 tests/test_database.py::TestMoney::test_query_literal_in_cents — task 6
+tests/test_messages.py::test_not_logged_in_follows_the_browser — task 3
+tests/test_messages.py::test_without_a_header_the_default_applies — task 3
+tests/test_messages.py::test_the_persons_setting_beats_the_browser — task 4
+tests/test_messages.py::test_category_in_use_counts_in_german — task 6
+tests/test_language.py::test_language_comes_from_the_hub — task 6
+tests/test_language.py::test_children_have_their_own_language — task 3
+tests/test_finance.py::test_seed_adds_missing_categories_to_existing_database — task 4

@@ -1,0 +1,476 @@
+#!/usr/bin/env python3
+"""Tables of what the Python backend answers, for the Go backend's tests to compare with (backend-go/internal/*/testdata).
+
+    venv/bin/python scripts/python-values.py             all tables
+    venv/bin/python scripts/python-values.py --list      their names
+    venv/bin/python scripts/python-values.py NAME ...    only these
+
+Invented values only, and the same ones on every run (each table seeds its own random numbers).
+"""
+
+import json
+import os
+import random
+import sys
+import tempfile
+import unicodedata
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+INTERNAL = ROOT / "backend-go" / "internal"
+
+# Before anything of the app is imported: it must never see a real database or receipt folder
+_scratch = tempfile.TemporaryDirectory(prefix="python-values-")
+os.environ["DATABASE_URL"] = f"sqlite:///{_scratch.name}/values.db"
+os.environ["ATTACHMENTS_DIR"] = f"{_scratch.name}/attachments"
+os.environ["DEFAULT_LANGUAGE"] = "de"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT / "backend"))
+
+from app import crud, finance, i18n, messages, models, money, names, reports  # noqa: E402
+
+TABLES = {}
+
+
+def table(path):
+    """Registers a function as the maker of internal/<path>: it returns {section: [case, ...]}."""
+
+    def register(make):
+        TABLES[make.__name__] = (path, make)
+        return make
+
+    return register
+
+
+def write(name):
+    path, make = TABLES[name]
+    sections = []
+    for section, cases in make().items():
+        lines = ",\n".join("    " + json.dumps(case, allow_nan=False) for case in cases)
+        sections.append(f"  {json.dumps(section)}: [\n{lines}\n  ]")
+    target = INTERNAL / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("{\n" + ",\n".join(sections) + "\n}\n", encoding="utf-8")
+
+
+def amounts_like(rng, count):
+    """Amounts as they occur: whole, to the cent, thirds, halves of a cent, large, negative."""
+    makers = [
+        lambda: rng.randrange(-100000, 100000) / 100,
+        lambda: rng.randrange(-100000, 100000) / 1000,
+        lambda: (rng.randrange(-10000, 10000) * 10 + 5) / 1000,
+        lambda: rng.randrange(-1000, 1000) / 3,
+        lambda: rng.randrange(-50, 50) / 8,
+        lambda: float(rng.randrange(-10**6, 10**6)),
+        lambda: rng.uniform(-10**7, 10**7),
+    ]
+    return [rng.choice(makers)() for _ in range(count)]
+
+
+@table("money/testdata/rounding.json")
+def rounding():
+    rng = random.Random(1)
+    values = [2.675, 0.125, 1.005, 0.375, 2.5, 0.5, 1.5, -2.675, -0.125, -1.005, -2.5, 0.0, -0.0, -0.001, 0.001]
+    values += [-0.005, 0.005, 0.015, 0.025, 0.05, 0.15, 0.25, 0.35, -0.05, 1 / 3, -1 / 3, 2 / 3, 100 / 3, 1000 / 12]
+    values += [0.1 + 0.2, 84.3, 1234.56, -22.1, 1e15 + 0.5, 123456789.125, 0.285, 1.255, 4.35, 8.875, 1e-9, -1e-9]
+    values += amounts_like(rng, 300 - len(values))
+    return {
+        "cases": [
+            {
+                "v": v,
+                "cents": money.cents(v),
+                "round1": round(v, 1),
+                "stored": money.Money().process_bind_param(v, None),
+                "from": money.Money().process_result_value(money.Money().process_bind_param(v, None), None),
+            }
+            for v in values
+        ]
+    }
+
+
+@table("money/testdata/sums.json")
+def sums():
+    rng = random.Random(2)
+    lists = [[], [-0.0], [-0.0, -0.0], [0.1, 0.2], [0.1] * 10, [1e16, 1.0, -1e16], [1.0, 1e100, 1.0, -1e100]]
+    lists += [[1 / 3] * 1000, [0.01] * 1000, [-0.1] * 1000, [1e308, 1e308], [2.675, -2.675]]
+    lists += [amounts_like(rng, rng.randrange(1, 12)) for _ in range(60)]
+    lists += [amounts_like(rng, 1000) for _ in range(6)]
+    cases = []
+    for values in lists:
+        total = sum(values)
+        # An overflow has no JSON number
+        if total in (float("inf"), float("-inf")):
+            continue
+        cases.append({"v": values, "sum": float(total), "cents": money.cents(total)})
+    return {"cases": cases}
+
+
+@table("money/testdata/decimal.json")
+def decimals():
+    """bank_csv.number without its apostrophes (the caller's), and what bank_csv and migros_csv do with the result."""
+
+    def number(text):
+        try:
+            value = Decimal(text)
+        except InvalidOperation:
+            return None
+        return value if value.is_finite() else None
+
+    rng = random.Random(3)
+    texts = ["0", "-0", "-0.00", "1", "-1", "+1", "84.30", "-84.3", ".5", "5.", "1e3", "1E+3", "-1.5e-3", " 12.5 "]
+    texts += ["1_000.50", "_1_", "\u00a012\u2003", "\u0661\u0662.\u0663", "\uff11\uff12", "0.125", "0.375", "2.675"]
+    texts += ["-0.005", "-0.001", "0.015", "1234567890123456789012345678.9", "9999999999999999999999999999.5"]
+    texts += ["99999999999999999999999999995", "0.1234567890123456789012345678901234567890", "1e400", "-1e400"]
+    texts += ["1e-400", "0e99999999", "", " ", "abc", "1,5", "1 000", "--1", "1.2.3", "e5", ".", "1e", "0x10"]
+    texts += ["NaN", "nan123", "sNaN", "Infinity", "-inf", "1'000", "\u00bd", "\u00b2", "1\u0000"]
+    texts += [f"{v:.{rng.randrange(0, 6)}f}" for v in amounts_like(rng, 60)]
+    parsed = []
+    for text in texts:
+        value = number(text)
+        case = {"text": text, "ok": value is not None}
+        if value is not None:
+            case |= {
+                "sign": int(value > 0) - int(value < 0),
+                "fixed2": f"{value:.2f}",
+                "abs2": f"{abs(value):.2f}",
+                "float": repr(float(value)),
+                "absfloat": repr(float(abs(value))),
+            }
+        parsed.append(case)
+    pool = [t for t in texts if number(t) is not None and abs(number(t)) < 10**40]
+    lists = [["0.1", "0.2"], ["-0", "-0"], ["-0", "0"], ["5", "-5"], ["1e28", "1", "1"], ["1e28", "5"], ["1e28", "15"]]
+    lists += [["9999999999999999999999999999", "0.5"], ["1e400", "1", "-1e400"]]
+    lists += [[rng.choice(pool) for _ in range(rng.randrange(1, 9))] for _ in range(60)]
+    totals = []
+    for texts_ in lists:
+        # As migros_csv adds: from Decimal(0); "bare" is the plain sum of the values from the first on
+        total = Decimal(0)
+        bare = number(texts_[0])
+        for text in texts_:
+            total = total + number(text)
+        for text in texts_[1:]:
+            bare = bare + number(text)
+        totals.append(
+            {
+                "texts": texts_,
+                "fixed2": f"{total:.2f}",
+                "float": repr(float(total)),
+                "zero": total == 0,
+                "bare": f"{bare:.2f}",
+                "barefloat": repr(float(bare)),
+            }
+        )
+    return {"parsed": parsed, "sums": totals}
+
+
+def a_date(rng):
+    return date(2020, 1, 1) + timedelta(days=rng.randrange(0, 4000))
+
+
+def shares_of(rng):
+    people = rng.sample(["mum", "dad", "ann", "bob"], rng.randrange(1, 5))
+    left, shares = 100, []
+    for person in people[:-1]:
+        percent = rng.randrange(0, left + 1)
+        left -= percent
+        shares.append([person, percent])
+    shares.append([people[-1], left])
+    return shares
+
+
+@table("finance/testdata/splits.json")
+def splits():
+    rng = random.Random(4)
+    fixed = [[["a", 33], ["b", 33], ["c", 34]], [["a", 70], ["b", 30]], [["a", 100], ["b", 0]], [["b", 50], ["a", 50]]]
+    split_cases = []
+    for amount in [100.0, 10.0, 0.01, 0.05, -0.01, 2.675, -10.0, 1000.0, 99.99, 0.0, -0.0]:
+        split_cases += [{"amount": amount, "shares": shares} for shares in fixed]
+    split_cases += [{"amount": amounts_like(rng, 1)[0], "shares": shares_of(rng)} for _ in range(100)]
+    for case in split_cases:
+        case["result"] = [[k, v] for k, v in finance.split_amount(case["amount"], dict(case["shares"])).items()]
+    balance_cases = [
+        {"expenses": [], "settlements": [["a", "b", -0.0]]},
+        {"expenses": [["a", 0.0, [["a", 50], ["b", 50]]]], "settlements": []},
+        {"expenses": [["a", -0.001, [["b", 100]]]], "settlements": []},
+        {"expenses": [], "settlements": [["a", "a", 5.0]]},
+    ]
+    for _ in range(80):
+        expenses = [
+            [rng.choice(["mum", "dad", "ann"]), amounts_like(rng, 1)[0], shares_of(rng)]
+            for _ in range(rng.randrange(0, 12))
+        ]
+        settlements = [
+            [*rng.sample(["mum", "dad", "ann", "bob"], 2), amounts_like(rng, 1)[0]] for _ in range(rng.randrange(0, 4))
+        ]
+        balance_cases.append({"expenses": expenses, "settlements": settlements})
+    for case in balance_cases:
+        result = finance.balances([(p, a, dict(s)) for p, a, s in case["expenses"]], [tuple(s) for s in case["settlements"]])
+        case["result"] = [[k, v] for k, v in result.items()]
+    return {"split": split_cases, "balances": balance_cases}
+
+
+@table("finance/testdata/dates.json")
+def finance_dates():
+    rng = random.Random(5)
+    days = [date(2024, 2, 29), date(2023, 1, 31), date(2026, 12, 31), date(2026, 11, 20), date(2027, 1, 1)]
+    days += [a_date(rng) for _ in range(40)]
+    shifts = []
+    for day in days:
+        for n in [0, 1, 2, 11, 12, 13, -1, -12, -25, rng.randrange(-60, 120)]:
+            shifts.append(
+                {
+                    "day": str(day),
+                    "n": n,
+                    "months": str(finance.add_months(day, n)),
+                    "years": str(finance.add_years(day, n)),
+                }
+            )
+    dues = []
+    for day in days:
+        for month in range(1, 13):
+            due = finance.next_due(month, day)
+            other = a_date(rng)
+            dues.append(
+                {
+                    "today": str(day),
+                    "month": month,
+                    "next": str(due),
+                    "soon": finance.is_due_soon(due, day),
+                    "other": str(other),
+                    "other_soon": finance.is_due_soon(other, day),
+                }
+            )
+    monthly = [
+        {"amount": a, "frequency": f, "result": finance.monthly_equivalent(a, f)}
+        for a in [1200.0, 100.0, 55.5, 0.06, 0.18, *amounts_like(rng, 40)]
+        for f in ("YEARLY", "MONTHLY")
+    ]
+    return {"shifts": shifts, "due": dues, "monthly": monthly}
+
+
+@table("finance/testdata/assets.json")
+def assets():
+    rng = random.Random(6)
+    cases = []
+    for i in range(300):
+        price = abs(amounts_like(rng, 1)[0])
+        bought = a_date(rng)
+        lifespan = rng.randrange(1, 21)
+        follow = rng.choice([0.0, abs(amounts_like(rng, 1)[0])])
+        lease = None
+        if i % 2:
+            lease = [rng.randrange(1, 200000) / 100, rng.randrange(1, lifespan * 12), rng.choice([0.0, price / 3])]
+        # Also on the days that decide: bought today, the lease's end, the replacement
+        today = [a_date(rng), bought, finance.add_years(bought, lifespan), bought - timedelta(days=1)][i % 8 // 2]
+        if lease and i % 5 == 0:
+            today = finance.add_months(bought, lease[1]) - timedelta(days=i % 2 * (i % 3 == 0))
+        stats = finance.asset_stats(price, bought, lifespan, follow, today, tuple(lease) if lease else None)
+        cases.append(
+            {
+                "price": price,
+                "bought": str(bought),
+                "lifespan": lifespan,
+                "follow_up": follow,
+                "today": str(today),
+                "lease": lease,
+                "stats": {k: str(v) if isinstance(v, date) else v for k, v in stats.items()},
+            }
+        )
+    return {"cases": cases}
+
+
+@table("swisstime/testdata/days.json")
+def swiss_days():
+    rng = random.Random(7)
+    instants = []
+    for year in (2024, 2026, 2027):
+        for month, day, hour in [(3, 28, 22), (3, 28, 23), (3, 29, 1), (10, 24, 22), (10, 25, 1), (10, 31, 23), (12, 31, 23)]:
+            instants += [datetime(year, month, day, hour, 30), datetime(year, month, day, hour, 0)]
+    instants += [datetime(2000, 1, 1) + timedelta(seconds=rng.randrange(0, 2 * 10**9)) for _ in range(100)]
+    starts = [date(2026, 3, 29), date(2026, 3, 30), date(2026, 10, 25), date(2026, 10, 26), date(2026, 1, 1)]
+    starts += [a_date(rng) for _ in range(60)]
+    return {
+        "days": [{"utc": v.isoformat() + "Z", "day": str(reports.swiss_day(v))} for v in instants],
+        "starts": [{"day": str(d), "utc": reports.utc_start(d).isoformat() + "Z"} for d in starts],
+        "months": [
+            {"day": str(d), "back": back, "start": str(reports.month_start(d, back))}
+            for d in starts[:20]
+            for back in (-13, -1, 0, 1, 2, 5, 11, 12, 25)
+        ],
+    }
+
+
+@table("amounts/testdata/amounts.json")
+def signs():
+    rng = random.Random(8)
+    values = [0.0, -0.0, 0.001, -0.001, 2.675, -2.675, 84.3, -84.3, *amounts_like(rng, 40)]
+    signed = []
+    for value in values:
+        for kind in models.CategoryType:
+            category = SimpleNamespace(type=kind)
+            for refund in (False, True):
+                signed.append(
+                    {
+                        "amount": value,
+                        "type": kind.value,
+                        "refund": refund,
+                        "signed": crud.signed_amount(value, category, refund),
+                    }
+                )
+    refunds = [
+        {
+            "amount": value,
+            "type": kind.value if kind else "",
+            "refund": crud.is_refund(value, SimpleNamespace(type=kind) if kind else None),
+        }
+        for value in values[:12]
+        for kind in [*models.CategoryType, None]
+    ]
+    costs = [{"amount": value, "cost": crud.cost(value)} for value in values]
+    times = []
+    for text in ["2026-10-31T23:30:00", "2026-10-31T23:30:00+01:00", "2026-01-01T00:00:00+02:00",
+                 "2026-07-01T12:00:00-05:30", "2026-07-01T12:00:00+00:00", "2026-07-01T12:00:00.123456+02:00"]:
+        value = datetime.fromisoformat(text)
+        # A time without a zone is taken as UTC, which the RFC 3339 text for Go then says
+        times.append(
+            {
+                "in": text if value.tzinfo else text + "Z",
+                "utc": crud.to_naive_utc(value).strftime("%Y-%m-%d %H:%M:%S.%f"),
+            }
+        )
+    return {"signed": signed, "refunds": refunds, "costs": costs, "times": times}
+
+
+def code_points():
+    return (chr(n) for n in range(sys.maxunicode + 1) if not 0xD800 <= n <= 0xDFFF)
+
+
+def unassigned():
+    """[first, last] of the code points this Python's Unicode version has no character for."""
+    ranges = []
+    for c in code_points():
+        if unicodedata.category(c) == "Cn":
+            if ranges and ranges[-1][1] == ord(c) - 1:
+                ranges[-1][1] = ord(c)
+            else:
+                ranges.append([ord(c), ord(c)])
+    return ranges
+
+
+@table("pytext/testdata/casefold.json")
+def casefold():
+    """Every code point that str.casefold() changes or str.strip() takes away (the others stay as they are)."""
+    texts = ["Straße", "STRASSE", "İstanbul", "ẞ", "  Müller  ", "ÄPFEL und Öl", "ﬁn", "ΟΔΟΣ ΟΔΟΣ.", "ǅ", "Ꭰꭰ", "ſ"]
+    texts += ["\u001c x \u001f", "\u00a0Zoë\u3000", "\u200bx\u200b", "Å\u212b", "K\u212a"]
+    return {
+        "texts": [{"in": t, "casefold": t.casefold(), "strip": t.strip(), "key": names.key(t)} for t in texts],
+        "folds": [[ord(c), c.casefold()] for c in code_points() if c.casefold() != c],
+        "spaces": [ord(c) for c in code_points() if not c.strip()],
+        "unassigned": unassigned(),
+    }
+
+
+@table("pytext/testdata/floats.json")
+def floats():
+    texts = ["1", "0.9", ".5", "5.", "-1", "+1", "0", "1e3", "1E-3", " 0.8 ", "\u00a00.7", "1_000", "1_0.5_0", "_1"]
+    texts += ["1_", "1__0", "1._5", "1e1_0", "inf", "-Infinity", "+INF", "nan", "-NaN", "+nan", "infinit", "0x10"]
+    texts += ["0x1p-2", "", " ", "abc", "1,5", "1.2.3", "e5", ".", "1e", "1 0", "\u0661.\u0665", "\uff11", "1e400"]
+    texts += ["-1e400", "1e-400", "00012", "garbage", "1.0f", "\u00bd", "\u00b2"]
+    cases = []
+    for text in texts:
+        try:
+            cases.append({"in": text, "ok": True, "value": repr(float(text))})
+        except ValueError:
+            cases.append({"in": text, "ok": False})
+    return {"cases": cases}
+
+
+@table("i18n/testdata/languages.json")
+def languages():
+    headers = ["de-CH,de;q=0.9,en;q=0.8", "en-US,en;q=0.9", "fr-CH, en;q=0.5, de;q=0.7", "fr", "", None]
+    headers += ["de;q=garbage, en", "DE", " En-gb ", "en;q=0, de;q=0", "de;q=0.5,en;q=0.5", "en;q=0.5,de;q=0.5"]
+    headers += ["de;q=nan, en", "en;q=0.1, de;q=nan", "de;q=nan, en;q=nan", "de;q=inf, en", "de;q=-1, en;q=-2"]
+    headers += ["de;q= 0.3 , en;q=0.2", "de ; q=0.1, en;q=0.2", "de;Q=0.1, en;q=0.5", "de;level=1;q=0.1, en;q=0.5"]
+    headers += ["de;q=0.1;level=1, en;q=0.05", "de_CH, en;q=0.5", "*, en;q=0.1", ",,de", "de;q=1_0, en;q=2"]
+    headers += ["en;q=, de;q=0.1", "de\u00a0, en", "en-, de"]
+    return {"headers": [{"header": h, "lang": i18n.from_header(h) or ""} for h in headers]}
+
+
+@table("i18n/testdata/names.json")
+def category_names():
+    categories = [SimpleNamespace(name=n["en"], system_key=k, default_key=None) for k, n in i18n.SYSTEM_NAMES.items()]
+    categories += [SimpleNamespace(name=n["de"], system_key=None, default_key=k) for k, n in i18n.DEFAULT_NAMES.items()]
+    categories += [
+        SimpleNamespace(name="Velo", system_key=None, default_key=None),
+        SimpleNamespace(name="Essen", system_key=None, default_key="NO_SUCH_KEY"),
+        SimpleNamespace(name="Mine", system_key="UNSORTED", default_key="GROCERIES"),
+        SimpleNamespace(name="Sport", system_key=None, default_key="SPORT"),
+    ]
+    cases = []
+    for c in categories:
+        case = {"name": c.name, "system_key": c.system_key or "", "default_key": c.default_key or ""}
+        for lang in i18n.LANGUAGES:
+            i18n.set_current(lang)
+            case[lang] = i18n.category_name(c)
+        case["all"] = sorted(i18n.all_names(c))
+        cases.append(case)
+    i18n.set_current(None)
+    return {"categories": cases}
+
+
+# What the messages' placeholders are filled with: every name the catalog uses
+SAMPLES = {
+    "amount": "84,30",
+    "count": 7,
+    "date": date(2026, 3, 9),
+    "direction": "sideways",
+    "error": "Expecting value {x}",
+    "field": "description",
+    "iban": "CH93 0076 2011 6238 5295 7",
+    "line": 12,
+    "list": "1 budget and 2 tags",
+    "month": "März 2026",
+    "name": "Zoë {name} <&>",
+    "owner": "Ann",
+    "target": "Bob",
+    "used": "Used by 1 budget",
+}
+
+
+@table("messages/testdata/messages.json")
+def catalog():
+    texts, filled, plurals = [], [], []
+    for lang in i18n.LANGUAGES:
+        i18n.set_current(lang)
+        for key, message in messages.MESSAGES[lang].items():
+            texts.append({"lang": lang, "key": key, "text": message})
+            # A sample missing is a KeyError here, never a silent gap
+            filled.append({"lang": lang, "key": key, "text": messages.text(key, **SAMPLES)})
+            if key.endswith("_one"):
+                stem = key.removesuffix("_one")
+                rest = {k: v for k, v in SAMPLES.items() if k != "count"}
+                plurals += [
+                    {"lang": lang, "key": stem, "n": n, "text": messages.plural(stem, n, **rest)} for n in (0, 1, 2)
+                ]
+    i18n.set_current(None)
+    args = [{"name": k, "int": v} if isinstance(v, int) else {"name": k, "text": str(v)} for k, v in SAMPLES.items()]
+    return {"args": args, "catalog": texts, "filled": filled, "plurals": plurals}
+
+
+def main(wanted):
+    if wanted == ["--list"]:
+        print("\n".join(TABLES))
+        return
+    unknown = [name for name in wanted if name not in TABLES]
+    if unknown:
+        sys.exit(f"unknown table {', '.join(unknown)}; there are: {', '.join(TABLES)}")
+    for name in wanted or TABLES:
+        write(name)
+        print(f"wrote backend-go/internal/{TABLES[name][0]}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

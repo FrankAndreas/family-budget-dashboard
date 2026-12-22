@@ -1,0 +1,33 @@
+{
+  "headers": [
+    {"header": "de-CH,de;q=0.9,en;q=0.8", "lang": "de"},
+    {"header": "en-US,en;q=0.9", "lang": "en"},
+    {"header": "fr-CH, en;q=0.5, de;q=0.7", "lang": "de"},
+    {"header": "fr", "lang": ""},
+    {"header": "", "lang": ""},
+    {"header": null, "lang": ""},
+    {"header": "de;q=garbage, en", "lang": "en"},
+    {"header": "DE", "lang": "de"},
+    {"header": " En-gb ", "lang": "en"},
+    {"header": "en;q=0, de;q=0", "lang": "en"},
+    {"header": "de;q=0.5,en;q=0.5", "lang": "de"},
+    {"header": "en;q=0.5,de;q=0.5", "lang": "en"},
+    {"header": "de;q=nan, en", "lang": "de"},
+    {"header": "en;q=0.1, de;q=nan", "lang": "en"},
+    {"header": "de;q=nan, en;q=nan", "lang": "de"},
+    {"header": "de;q=inf, en", "lang": "de"},
+    {"header": "de;q=-1, en;q=-2", "lang": "de"},
+    {"header": "de;q= 0.3 , en;q=0.2", "lang": "de"},
+    {"header": "de ; q=0.1, en;q=0.2", "lang": "en"},
+    {"header": "de;Q=0.1, en;q=0.5", "lang": "de"},
+    {"header": "de;level=1;q=0.1, en;q=0.5", "lang": "de"},
+    {"header": "de;q=0.1;level=1, en;q=0.05", "lang": "en"},
+    {"header": "de_CH, en;q=0.5", "lang": "en"},
+    {"header": "*, en;q=0.1", "lang": "en"},
+    {"header": ",,de", "lang": "de"},
+    {"header": "de;q=1_0, en;q=2", "lang": "de"},
+    {"header": "en;q=, de;q=0.1", "lang": "de"},
+    {"header": "de\u00a0, en", "lang": "de"},
+    {"header": "en-, de", "lang": "en"}
+  ]
+}
