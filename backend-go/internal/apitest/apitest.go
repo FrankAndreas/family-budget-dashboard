@@ -1,5 +1,5 @@
 // Package apitest is the world every API test runs in (tests/conftest.py and tests/helpers.py): a fresh database with
-// the parent Admin (a row from before the family hub, which the first login links to the hub's Admin by name), a fake
+// the default categories, the parent Admin (a row from before the family hub, which the first login links to the hub's Admin by name), a fake
 // family hub with Admin, a clock, and requests straight into the handler. People speak English unless a test says
 // otherwise. Invented people only.
 //
@@ -29,6 +29,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/q"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/seed"
 )
 
 const (
@@ -146,6 +147,14 @@ func New(t testing.TB, options ...Option) *World {
 	// Every test starts like an installation from before the family hub
 	w.Exec(`INSERT INTO users (id, username, role, has_allowance, privacy_enabled, is_active, settings, failed_logins,
 		lockouts, wrong_pins, token_version) VALUES (?, ?, 'PARENT', 1, 0, 1, '{}', 0, 0, 0, 0)`, db.NewID(), Admin)
+	// The default categories, without the presets (conftest.py)
+	err = db.InTx(t.Context(), conn, func(tx *q.Queries) error {
+		_, err := seed.Categories(t.Context(), tx, i18n.EN)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	deps := api.Deps{DB: conn, Settings: settings, Now: w.Clock.Now, Hub: client, Auth: login}
 	for _, option := range options {
 		option(&deps)

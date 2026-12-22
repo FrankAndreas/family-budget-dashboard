@@ -26,3 +26,7 @@ sql:
           - db_type: JSON
             nullable: true
             go_type: {import: database/sql, type: NullString}
+          - column: splits.shares
+            go_type: {import: github.com/frankandreas/family-budget-dashboard/backend-go/internal/finance, type: StoredShares}
+          - column: transactions.split_shares
+            go_type: {import: github.com/frankandreas/family-budget-dashboard/backend-go/internal/finance, type: StoredShares}

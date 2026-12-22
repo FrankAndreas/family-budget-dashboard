@@ -29,3 +29,13 @@ func TestWithoutAHeaderTheDefaultApplies(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+func TestThePersonsSettingBeatsTheBrowser(t *testing.T) {
+	w := apitest.New(t)
+	mum := w.Register("mum", "PARENT").Headers
+	w.SetLanguage(mum, "de")
+	response := w.Client(mum).Delete(base+"/categories/nope", apitest.Headers{"Accept-Language": "en"})
+	if response.Detail() != messages.Text(i18n.DE, "category_not_found", nil) {
+		t.Errorf("%s", response.Body)
+	}
+}

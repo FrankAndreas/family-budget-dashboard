@@ -22,6 +22,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/config"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/seed"
 )
 
 func main() {
@@ -74,6 +75,10 @@ func serve(ctx context.Context, args []string) error {
 	defer conn.Close() // for a start that fails; app.serve closes it itself
 	if err := db.Setup(conn); err != nil {
 		return err
+	}
+	// Make sure a fresh database has categories (transactions need one); the people come from the family hub
+	if err := seed.NewDatabase(ctx, conn, i18n.Of(ctx)); err != nil {
+		return fmt.Errorf("seeding the database: %w", err)
 	}
 	client := api.NewHubClient()
 	settings.LogSummary(client)

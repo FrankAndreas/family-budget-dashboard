@@ -34,6 +34,7 @@ func TestCasefoldAndStripAsPython(t *testing.T) {
 		Texts      []struct{ In, Casefold, Strip, Key string }
 		Folds      []fold
 		Lowers     []fold
+		Uppers     []fold
 		Lowered    []struct{ In, Lower string }
 		Space      []rune `json:"spaces"`
 		Unassigned [][2]rune
@@ -53,6 +54,10 @@ func TestCasefoldAndStripAsPython(t *testing.T) {
 	lowers := map[rune]string{}
 	for _, f := range table.Lowers {
 		lowers[f.Point] = f.Text
+	}
+	uppers := map[rune]string{}
+	for _, f := range table.Uppers {
+		uppers[f.Point] = f.Text
 	}
 	folds, spaces := map[rune]string{}, map[rune]bool{}
 	for _, f := range table.Folds {
@@ -92,6 +97,18 @@ func TestCasefoldAndStripAsPython(t *testing.T) {
 		if got := Lower(string(r)); utf8.ValidRune(r) && !unknown[r] && got != want {
 			if wrong++; wrong <= 20 {
 				t.Errorf("U+%04X: lower %q, want %q", r, got, want)
+			}
+		}
+	}
+	for r := rune(0); r <= utf8.MaxRune; r++ {
+		want, changes := uppers[r]
+		if !changes {
+			want = string(r)
+		}
+		// Unicode 17 gave these two small letters (double thorn, double wynn) a capital
+		if got := Upper(string(r)); utf8.ValidRune(r) && !unknown[r] && r != 0xA7D3 && r != 0xA7D5 && got != want {
+			if wrong++; wrong <= 30 {
+				t.Errorf("U+%04X: upper %q, want %q", r, got, want)
 			}
 		}
 	}

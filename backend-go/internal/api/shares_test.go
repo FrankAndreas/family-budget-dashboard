@@ -1,14 +1,14 @@
 package api_test
 
 // tests/test_shares.py: parents' (and allowance children's) finances are private unless shared with a parent. The tests
-// that need accounts' routes, budgets or bookings wait in pending-tests.txt.
+// that need budgets or bookings wait in pending-tests.txt.
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/apitest"
-	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 )
 
 type parents struct {
@@ -16,16 +16,14 @@ type parents struct {
 	mumID, dadID string
 }
 
-// twoParents is the Python fixture "parents". Their accounts are written to the database: no test here reads them, and
-// the route that makes them comes with task 4.
+// twoParents is the Python fixture "parents".
 func twoParents(w *apitest.World) parents {
 	w.T.Helper()
 	mum, dad := w.Register("mum", "PARENT"), w.Register("dad", "PARENT")
 	p := parents{mum: mum.Headers, dad: dad.Headers}
 	p.mumID, p.dadID = w.UserID(mum.Headers, "mum"), w.UserID(mum.Headers, "dad")
-	for owner, name := range map[string]string{p.mumID: "Mum bank", p.dadID: "Dad bank"} {
-		w.Exec("INSERT INTO accounts (id, user_id, name, type) VALUES (?, ?, ?, 'BANK')", db.NewID(), owner, name)
-	}
+	w.CreateAccount(mum.Headers, "Mum bank")
+	w.CreateAccount(dad.Headers, "Dad bank")
 	return p
 }
 
@@ -61,4 +59,41 @@ func TestShareOnlyWithAParent(t *testing.T) {
 	share(w, p.mum, p.mumID, "VIEW").Want(400)
 	share(w, teen.Headers, sisID, "VIEW").Want(400)
 	share(w, p.mum, p.dadID, "ALL").Want(422)
+}
+
+func TestShareCanBeRevoked(t *testing.T) {
+	w := apitest.New(t)
+	p := twoParents(w)
+	share(w, p.dad, p.mumID, "EDIT").Want(200)
+	share(w, p.dad, p.mumID, "NONE").Want(200)
+	if got := accountNames(w, p.mum); !reflect.DeepEqual(got, []string{"Mum bank"}) {
+		t.Errorf("%v", got)
+	}
+	if got := w.Client(p.mum).Get(base + "/shares").Want(200).List(); len(got) != 0 {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestChildCanHideFromOneParent(t *testing.T) {
+	w := apitest.New(t)
+	p := twoParents(w)
+	teen := w.Register("teen", "CHILD").Headers
+	w.CreateAccount(teen, "Teen bank")
+	share(w, teen, p.dadID, "NONE").Want(200)
+	if got := accountNames(w, p.mum); !slices.Contains(got, "Teen bank") {
+		t.Errorf("%v", got)
+	}
+	if got := accountNames(w, p.dad); slices.Contains(got, "Teen bank") {
+		t.Errorf("%v", got)
+	}
+	if got := w.Client(teen).Get(base + "/shares").Want(200).List(); got[0]["level"] != "NONE" {
+		t.Errorf("%v", got)
+	}
+	// The child sees the parents in the family list, to choose whom to share with
+	found := names(w, teen)
+	for _, name := range []string{"mum", "dad", "teen"} {
+		if !slices.Contains(found, name) {
+			t.Errorf("no %s in %v", name, found)
+		}
+	}
 }

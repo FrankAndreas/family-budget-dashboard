@@ -8,6 +8,7 @@ import (
 	"database/sql"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/stored"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/finance"
 )
 
 type Account struct {
@@ -184,7 +185,7 @@ type Share struct {
 type Split struct {
 	ID     string
 	Name   sql.NullString
-	Shares sql.NullString
+	Shares finance.StoredShares
 }
 
 type Tag struct {
@@ -202,7 +203,7 @@ type Transaction struct {
 	Description        sql.NullString
 	MemberID           sql.NullString
 	SplitID            sql.NullString
-	SplitShares        sql.NullString
+	SplitShares        finance.StoredShares
 	AssetID            sql.NullString
 	Reference          sql.NullString
 	ReceiptExpected    bool
