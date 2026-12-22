@@ -97,9 +97,8 @@ tests/test_spending_ask.py::TestTotal::test_item_counts_under_its_tag = TestTota
 tests/test_spending_ask.py::test_prompt = TestSpendingPrompt
 tests/test_spending_ask.py::test_prompt_says_unknown_names_are_unknown = TestSpendingPromptSaysUnknownNamesAreUnknown
 
-# Architecture review of the Python modules: in Go only package api knows HTTP, which task 13 checks as TestOnlyAPIKnowsHTTP
-tests/test_architecture.py::test_only_main_imports_router_modules  Python's import layout; Go: TestOnlyAPIKnowsHTTP (task 13)
-tests/test_architecture.py::test_every_router_module_is_registered  Python's router registration; Go: TestOnlyAPIKnowsHTTP (task 13)
+# Python's import layout (only main.py imports the router modules); Go's: only package api and its helpers know HTTP
+tests/test_architecture.py::test_only_main_imports_router_modules = TestOnlyAPIKnowsHTTP
 
 # tools/converters stays Python: these test the converters alone, nothing of the app. The two that import what they write
 # into the app are ported (converters_import_test.go)
