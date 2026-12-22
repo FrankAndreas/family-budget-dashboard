@@ -53,7 +53,19 @@ func (f Files) Write(id string, data []byte) (err error) {
 	if err == nil {
 		err = file.Sync()
 	}
-	return errors.Join(err, file.Close())
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	// And its name in the folder, which the file's sync does not promise
+	return syncFolder(f.Dir)
+}
+
+func syncFolder(dir string) error {
+	folder, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(folder.Sync(), folder.Close())
 }
 
 // Open opens the file of an id; only a regular file.

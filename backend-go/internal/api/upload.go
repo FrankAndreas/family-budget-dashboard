@@ -16,6 +16,7 @@ import (
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/apierr"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/attachments"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/memtrim"
 )
 
 // uploadRequest gives a handler the request, to read its form itself once the guards have passed.
@@ -43,8 +44,10 @@ func formRefused(kind, message string) error {
 
 func badForm(text string) error { return apierr.New(http.StatusBadRequest, text) }
 
-// readUpload reads the request's form. The file is kept in memory once.
+// readUpload reads the request's form. The file is kept in memory once. However it ends, the memory is given back a
+// moment after (also for the routes that use it next: an upload of any of them is large).
 func readUpload(r *http.Request) (file uploadedFile, err error) {
+	defer giveMemoryBack()
 	missing := formRefused("missing", "Field required")
 	kind, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	if !strings.EqualFold(strings.TrimSpace(kind), "multipart/form-data") {
@@ -163,3 +166,6 @@ func decoded(value string) string {
 	}
 	return string(runes)
 }
+
+// giveMemoryBack is memtrim.Soon; a test counts its calls.
+var giveMemoryBack = memtrim.Soon
