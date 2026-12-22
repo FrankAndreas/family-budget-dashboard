@@ -4,6 +4,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -16,12 +18,23 @@ import (
 
 // BudgetCreate is a new budget: for a category or for a tag, exactly one of the two.
 type BudgetCreate struct {
-	CategoryID *string `json:"category_id,omitempty" nullable:"true"`
-	TagID      *string `json:"tag_id,omitempty" nullable:"true"`
-	Limit      float64 `json:"limit" exclusiveMinimum:"0"`
-	Period     string  `json:"period,omitempty" enum:"MONTHLY,YEARLY" default:"MONTHLY"`
+	CategoryID *string      `json:"category_id,omitempty" nullable:"true"`
+	TagID      *string      `json:"tag_id,omitempty" nullable:"true"`
+	Limit      float64      `json:"limit" exclusiveMinimum:"0"`
+	Period     budgetPeriod `json:"period,omitempty" enum:"MONTHLY,YEARLY" default:"MONTHLY"`
 	// Set to create the budget for someone who shared their finances with EDIT
 	UserID *string `json:"user_id,omitempty" nullable:"true"`
+}
+
+// budgetPeriod is a new budget's period: not sent is monthly, null is refused (Huma would take it for not sent).
+type budgetPeriod string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (p *budgetPeriod) UnmarshalJSON(raw []byte) error {
+	if string(raw) == "null" {
+		return errors.New("period is null")
+	}
+	return json.Unmarshal(raw, (*string)(p))
 }
 
 // Resolve implements huma.Resolver.
@@ -81,7 +94,7 @@ func (s *server) createBudget(ctx context.Context, in *struct{ Body BudgetCreate
 	b := in.Body
 	return s.writtenBudget(ctx, func(ctx context.Context, tx *q.Queries, me *auth.User) (q.Budget, error) {
 		return reports.CreateBudget(ctx, tx, me, reports.BudgetIn{
-			CategoryID: b.CategoryID, TagID: b.TagID, Limit: b.Limit, Period: b.Period, UserID: b.UserID,
+			CategoryID: b.CategoryID, TagID: b.TagID, Limit: b.Limit, Period: string(b.Period), UserID: b.UserID,
 		})
 	})
 }

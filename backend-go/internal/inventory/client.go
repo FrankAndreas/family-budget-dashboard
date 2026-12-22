@@ -26,6 +26,8 @@ const (
 type Client struct {
 	URL       string
 	Transport http.RoundTripper
+	// Timeout is how long the whole request may take (0: Python's 5 seconds); a test gives a shorter one.
+	Timeout time.Duration
 }
 
 // Unavailable says that the inventory doesn't answer usefully: down, timeout, any status but 200, garbage. Its text is
@@ -63,8 +65,12 @@ func (c Client) Links(ctx context.Context, token, transactionID, assetID string)
 		return Answer{}, Unavailable("bad address")
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
+	limit := c.Timeout
+	if limit == 0 {
+		limit = timeout
+	}
 	client := http.Client{
-		Transport: c.Transport, Timeout: timeout,
+		Transport: c.Transport, Timeout: limit,
 		// A redirect comes back as its status: following it would carry the person's token to wherever it points
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
