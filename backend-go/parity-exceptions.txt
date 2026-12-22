@@ -96,3 +96,60 @@ tests/test_spending_ask.py::TestTotal::test_sums = TestTotalSums
 tests/test_spending_ask.py::TestTotal::test_item_counts_under_its_tag = TestTotalItemCountsUnderItsTag
 tests/test_spending_ask.py::test_prompt = TestSpendingPrompt
 tests/test_spending_ask.py::test_prompt_says_unknown_names_are_unknown = TestSpendingPromptSaysUnknownNamesAreUnknown
+
+# Architecture review of the Python modules: in Go only package api knows HTTP, which task 13 checks as TestOnlyAPIKnowsHTTP
+tests/test_architecture.py::test_only_main_imports_router_modules  Python's import layout; Go: TestOnlyAPIKnowsHTTP (task 13)
+tests/test_architecture.py::test_every_router_module_is_registered  Python's router registration; Go: TestOnlyAPIKnowsHTTP (task 13)
+
+# tools/converters stays Python: these test the converters alone, nothing of the app. The two that import what they write
+# into the app are ported (converters_import_test.go)
+tests/test_converters.py::TestBank::test_card_purchase  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_card_number_and_iban_removed  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_transfers  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_transfer_to_a_clearing_account_books_both_sides  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_booked  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_ignored  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_balance_is_latest_booking  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_reference  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_same_purchase_twice_distinct  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_first_match_wins  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_rule_only_matches_its_sign  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_fallback_and_unrecognised  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_zero_amount_skipped  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_winter_offset  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_windows_1252  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_unknown_iban_stops  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_bad_amount_stops  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBank::test_missing_column  converter only: tools/converters (bank.py) stays Python
+tests/test_converters.py::TestBankConfig::test_rule_problems  converter only: tools/converters (bank.py's config) stays Python
+tests/test_converters.py::TestBankConfig::test_account_and_fallback_problems  converter only: tools/converters (bank.py's config) stays Python
+tests/test_converters.py::TestBankConfig::test_names_ignore_case  converter only: tools/converters (bank.py's config) stays Python
+tests/test_converters.py::TestMigros::test_one_row_per_receipt_and_category  converter only: tools/converters (migros.py) stays Python
+tests/test_converters.py::TestMigros::test_branch_rule  converter only: tools/converters (migros.py) stays Python
+tests/test_converters.py::TestMigros::test_negative_sum_is_a_refund  converter only: tools/converters (migros.py) stays Python
+tests/test_converters.py::TestMigros::test_zero_sum_skipped  converter only: tools/converters (migros.py) stays Python
+tests/test_converters.py::TestMigros::test_reference  converter only: tools/converters (migros.py) stays Python
+tests/test_converters.py::TestMigros::test_totals_per_day  converter only: tools/converters (migros.py) stays Python
+tests/test_converters.py::TestMigros::test_receipt_count  converter only: tools/converters (migros.py) stays Python
+tests/test_converters.py::TestMigros::test_config_problems  converter only: tools/converters (migros.py) stays Python
+tests/test_converters.py::TestMigros::test_bad_amount  converter only: tools/converters (migros.py) stays Python
+tests/test_converters.py::TestCommandLine::test_cli_problems_write_nothing  converter only: tools/converters (command line) stays Python
+tests/test_converters.py::TestCommandLine::test_migros_cli  converter only: tools/converters (command line) stays Python
+tests/test_converters.py::TestAppRules::test_unrecognised_line_gets_the_app_rule  converter only: tools/converters (rules.py from the app) stays Python
+tests/test_converters.py::TestAppRules::test_own_rule_wins  converter only: tools/converters (rules.py from the app) stays Python
+tests/test_converters.py::TestAppRules::test_sign_must_fit_and_transfer_direction  converter only: tools/converters (rules.py from the app) stays Python
+tests/test_converters.py::TestAppRules::test_unknown_category_in_rules  converter only: tools/converters (rules.py from the app) stays Python
+
+# Python names the class, Go puts the area in the test's name; or two Python files have a test of the same name
+tests/test_transfers.py::TestImport::test_both_directions = TestImportBothDirections
+tests/test_transfers.py::TestImport::test_direction_case_and_spaces = TestImportDirectionCaseAndSpaces
+tests/test_transfers.py::TestImport::test_errors = TestImportErrors
+tests/test_transfers.py::TestImport::test_transfer_takes_no_tags = TestImportTransferTakesNoTags
+tests/test_transfers.py::TestImport::test_duplicate_by_day_amount_and_direction = TestImportDuplicateByDayAmountAndDirection
+tests/test_transfers.py::TestImport::test_schema = TestImportSchema
+tests/test_functional_review.py::TestRefunds::test_imported_with_direction_in = TestRefundImportedWithDirectionIn
+tests/test_functional_review.py::TestRefunds::test_credit_changed_to_an_expense_category_in_the_preview = TestRefundCreditChangedToAnExpenseCategoryInThePreview
+tests/test_functional_review.py::TestRefunds::test_rules_never_turn_a_credit_into_a_refund = TestRefundRulesNeverTurnACreditIntoARefund
+tests/test_bank_import.py::test_transfer_rule = TestBankTransferRule
+# One Go test with both Python tests' cases
+tests/test_system_category_names.py::test_import_accepts_both_names = TestImportAcceptsBothNames

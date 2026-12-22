@@ -65,7 +65,7 @@ func TestReferencesAsPython(t *testing.T) {
 		if !ok || !bankcsv.IsBank(content) {
 			t.Fatalf("file %d not read", n)
 		}
-		rows, err := bankcsv.Rows(content)
+		rows, err := bankcsv.Rows(content, 1<<20)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -109,7 +109,7 @@ func TestReferencesAsPython(t *testing.T) {
 
 func TestCardLinesPythonFailsOn(t *testing.T) {
 	for _, c := range table(t).Failing {
-		if _, err := bankcsv.Rows(c.Text); (err != nil) != c.Raises {
+		if _, err := bankcsv.Rows(c.Text, 1<<20); (err != nil) != c.Raises {
 			t.Errorf("%q: %v", c.Text, err)
 		}
 	}
