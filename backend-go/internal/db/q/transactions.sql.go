@@ -85,6 +85,33 @@ func (q *Queries) AttachmentsOfTransactions(ctx context.Context, ids []sql.NullS
 	return items, nil
 }
 
+const bankReferences = `-- name: BankReferences :many
+SELECT reference FROM bank_rows
+`
+
+func (q *Queries) BankReferences(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, bankReferences)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var reference string
+		if err := rows.Scan(&reference); err != nil {
+			return nil, err
+		}
+		items = append(items, reference)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const bankRowByID = `-- name: BankRowByID :one
 SELECT id, account_id, transaction_id, booked_on, valuta_on, text, amount, balance, reference, imported_at FROM bank_rows WHERE id = ?
 `
@@ -105,6 +132,55 @@ func (q *Queries) BankRowByID(ctx context.Context, id string) (BankRow, error) {
 		&i.ImportedAt,
 	)
 	return i, err
+}
+
+const bankRowsKnown = `-- name: BankRowsKnown :many
+SELECT id, account_id, transaction_id, booked_on, valuta_on, text, amount, balance, reference, imported_at FROM bank_rows WHERE account_id IN (/*SLICE:account_ids*/?)
+`
+
+// In the database's own order (import_api.py's Lookups ask for none).
+func (q *Queries) BankRowsKnown(ctx context.Context, accountIds []string) ([]BankRow, error) {
+	query := bankRowsKnown
+	var queryParams []interface{}
+	if len(accountIds) > 0 {
+		for _, v := range accountIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", strings.Repeat(",?", len(accountIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BankRow
+	for rows.Next() {
+		var i BankRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.TransactionID,
+			&i.BookedOn,
+			&i.ValutaOn,
+			&i.Text,
+			&i.Amount,
+			&i.Balance,
+			&i.Reference,
+			&i.ImportedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const bankRowsOfAccount = `-- name: BankRowsOfAccount :many
@@ -243,6 +319,41 @@ DELETE FROM transactions WHERE id = ?
 // The database deletes its items, their tags and its attachments' rows with it, and unlinks its bank lines.
 func (q *Queries) DeleteTransaction(ctx context.Context, id string) error {
 	_, err := q.db.ExecContext(ctx, deleteTransaction, id)
+	return err
+}
+
+const insertBankRow = `-- name: InsertBankRow :exec
+INSERT INTO bank_rows (id, account_id, transaction_id, booked_on, valuta_on, text, amount, balance, reference,
+                       imported_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertBankRowParams struct {
+	ID            string
+	AccountID     string
+	TransactionID sql.NullString
+	BookedOn      stored.Date
+	ValutaOn      stored.NullDate
+	Text          string
+	Amount        int64
+	Balance       sql.NullInt64
+	Reference     string
+	ImportedAt    stored.Time
+}
+
+func (q *Queries) InsertBankRow(ctx context.Context, arg InsertBankRowParams) error {
+	_, err := q.db.ExecContext(ctx, insertBankRow,
+		arg.ID,
+		arg.AccountID,
+		arg.TransactionID,
+		arg.BookedOn,
+		arg.ValutaOn,
+		arg.Text,
+		arg.Amount,
+		arg.Balance,
+		arg.Reference,
+		arg.ImportedAt,
+	)
 	return err
 }
 
@@ -496,6 +607,59 @@ SELECT id, account_id, category_id, amount, date, description, member_id, split_
 
 func (q *Queries) TransactionsOfAccount(ctx context.Context, accountID sql.NullString) ([]Transaction, error) {
 	rows, err := q.db.QueryContext(ctx, transactionsOfAccount, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Transaction
+	for rows.Next() {
+		var i Transaction
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.CategoryID,
+			&i.Amount,
+			&i.Date,
+			&i.Description,
+			&i.MemberID,
+			&i.SplitID,
+			&i.SplitShares,
+			&i.AssetID,
+			&i.Reference,
+			&i.ReceiptExpected,
+			&i.Difference,
+			&i.DifferenceAccepted,
+			&i.AssetPurchase,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const transactionsOfAccounts = `-- name: TransactionsOfAccounts :many
+SELECT id, account_id, category_id, amount, date, description, member_id, split_id, split_shares, asset_id, reference, receipt_expected, difference, difference_accepted, asset_purchase FROM transactions WHERE account_id IN (/*SLICE:account_ids*/?)
+`
+
+func (q *Queries) TransactionsOfAccounts(ctx context.Context, accountIds []sql.NullString) ([]Transaction, error) {
+	query := transactionsOfAccounts
+	var queryParams []interface{}
+	if len(accountIds) > 0 {
+		for _, v := range accountIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", strings.Repeat(",?", len(accountIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}

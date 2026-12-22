@@ -112,8 +112,9 @@ func TestSummaryTotalsAndCategories(t *testing.T) {
 
 func TestSummaryTransfersNeverCount(t *testing.T) {
 	r := newReporter(t)
-	// The import comes in task 11
-	inserted(r.w, r.account, "Transfer", -30000)
+	content := csvOf("date,account,category,amount,direction,description,for,item",
+		"2026-10-02,Bank,Transfer,300,out,Savings,,")
+	sendFile(r.w, r.mum, importPath, "receipts.csv", content).Want(200)
 	data := r.summary("all")
 	wantValues(t, data, M{"income": 0.0, "expenses": 0.0, "by_category": []any{}})
 }
@@ -546,4 +547,31 @@ func TestMonthCheckAndSettleUpInGerman(t *testing.T) {
 	if !slices.Contains(descriptions, any("Ausgleich")) {
 		t.Errorf("%v", descriptions)
 	}
+}
+
+func TestRefundImportedWithDirectionIn(t *testing.T) {
+	r := newReporter(t)
+	lines := ruleCSV("2026-10-07,Bank,Clothing,80,in,Retoure Muster,ref:1", "2026-10-05,Bank,Clothing,200,out,Jacke,ref:2")
+	imports(r.w, r.mum, lines).Want(200)
+	wantValues(t, r.summary(), M{"expenses": 120.0})
+}
+
+func TestRefundCreditChangedToAnExpenseCategoryInThePreview(t *testing.T) {
+	r := newReporter(t)
+	credit := ruleCSV("2026-10-07,Bank,Other Income,80,,Retoure Muster,ref:3")
+	changes := M{"2": change("Clothing")}
+	row := ruleRows(r.w, r.mum, credit, changes)[0]
+	wantValues(t, row, M{"status": "ok", "category": "Clothing", "direction": "in"})
+	ruleImport(r.w, r.mum, credit, changes).Want(200)
+	want := []map[string]any{{"category_id": r.w.CategoryID("Clothing"), "name": "Clothing", "amount": -80.0}}
+	if got := sub(r.summary(), "by_category"); !reflect.DeepEqual(got, want) {
+		t.Errorf("%v", got)
+	}
+}
+
+func TestRefundRulesNeverTurnACreditIntoARefund(t *testing.T) {
+	r := newReporter(t)
+	r.w.Client(r.mum).Post(importRulesPath, M{"text": "Muster", "category_id": r.w.CategoryID("Clothing")}).Want(200)
+	row := ruleRows(r.w, r.mum, ruleCSV("2026-10-07,Bank,Other Income,80,,TWINT Muster,ref:4"), nil)[0]
+	wantValues(t, row, M{"category": "Other Income"})
 }

@@ -2223,6 +2223,331 @@ def asking():
     }
 
 
+@table("api/testdata/converted.json")
+def converted():
+    """What tools/converters write for the inputs of the two tests of test_converters.py that import into the app."""
+    import contextlib
+    import io
+    import tempfile
+    from pathlib import Path
+
+    sys.path[:0] = [str(ROOT / "tests"), str(ROOT)]
+    from test_converters import EXPORT, HEADER, IBAN, MIGROS_HEADER, RECEIPTS, SCHEMA, line
+    from tools.converters import bank, migros
+
+    end_to_end = [
+        line("2026-09-01", "Gutschrift ACME AG", 100.0, 100.0),
+        line("2026-09-01", "Einkauf TWINT MIGROS MM BEISPIEL", -34.25, 65.75),
+        line("2026-09-02", "Einkauf MIGROS MM BEISPIEL 02.09.2026, 09:00, Debit Mastercard-Nr. 1x", -1.7, 64.05),
+        line("2026-09-03", "Zahlung Telco AG", -14.05, 50.0),
+    ]
+    accounts = f'[bank.accounts]\n"{IBAN}" = {{ account = "Household" }}\n'
+    configs = {
+        "cli": accounts + '[[bank.rules]]\nmatch = "MIGROS"\naction = "transfer"\n'
+        '[[bank.rules]]\nmatch = "Telco"\ncategory = "Utilities"\n',
+        "end to end": accounts
+        + '[[bank.rules]]\nmatch = \'^Einkauf (TWINT )?MIGROS\'\naction = "transfer"\nto_account = "Migros"\n'
+        "[[bank.rules]]\nmatch = '^Gutschrift ACME'\ncategory = \"Salary\"\n"
+        '[migros]\naccount = "Migros"\n',
+    }
+    files = []
+    with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+        root = Path(folder)
+        (root / "schema.json").write_text(json.dumps(SCHEMA))
+        for name, lines in (("cli", EXPORT), ("end to end", end_to_end)):
+            (root / "converter.toml").write_text(configs[name], encoding="utf-8")
+            args = ["--config", str(root / "converter.toml"), "--schema", str(root / "schema.json")]
+            (root / "bank.csv").write_text("\n".join([HEADER, *lines]) + "\n", encoding="utf-8")
+            assert bank.main([str(root / "bank.csv"), *args]) == 0
+            out = {"name": name, "bank": (root / "bank-import.csv").read_text(encoding="utf-8")}
+            if name == "end to end":
+                receipts = root / "kassenbeleg.csv"
+                receipts.write_text("\n".join([MIGROS_HEADER, *RECEIPTS]) + "\n", encoding="utf-8")
+                assert migros.main([str(receipts), *args]) == 0
+                out["migros"] = (root / "kassenbeleg-import.csv").read_text(encoding="utf-8")
+            files.append(out)
+    return {"files": files}
+
+
+def bank_lines(rng, count):
+    """Invented lines of a bank export: the raw cells of one line each."""
+    words = ["Zahlung", "Gutschrift", "Übertrag", "TWINT", "Bäckerei", "Muster", "AG", "Überall", "Öl", "Zürich",
+             "Café", "naïve", "Straße", "ÄÖÜ", "é", "ß", "E-Banking", "von", "an", "M.", "&", "1x", "(Beispiel)"]
+    ibans_in_text = ["CH56 0483 5012 3456 7800 9", "CH9300762011623852957", "DE89370400440532013000",
+                     "ch56 0483 5012", "ÄCH9300762011623852957", "CH9300762011623852957Ö", "éCH56 0483 5012 3456 7800 9",
+                     "LI21 0881 0000 2324 013A A", "XCH9300762011623852957", "CH93\u00a00076 2011 6238 5295 7"]
+    cards = ["Debit Mastercard-Nr. 123456xxxxxx1234", "Mastercard-Nr.1x", ", Debit Visa-Nr. 4000XXXX", "Konto-Nr. 12",
+             "Üdebit-Nr. 9"]
+    amounts = ["-22.10", "100", "-5.5", "0", "0.00", "-0.0", "1'234.50", "-12’000.00", "1234.565", "-0.005", "0.015",
+               "abc", "", " 7.5 ", "+3", "1e3", "-1_000.5", ".5", "5.", "12,50", "١٢.٥", "99999999.999"]
+    days = ["2026-09-01 00:00:00.0", "2026-03-29 00:00:00.0", "2026-10-25 00:00:00.0", "2026-09-01", "20260901",
+            "01.09.2026", "", "2026-13-01 00:00:00.0", "2026-W36-2", "2028-02-29 00:00:00.0"]
+    merchants = ["Bäckerei Muster", "MIGROS MM BEISPIEL", "Kiosk  Öl", "Shop AG, Zürich", "CH56 0483 5012"]
+    out = []
+    for _ in range(count):
+        if rng.random() < 0.3:
+            day = f"{rng.randrange(1, 29):02d}.{rng.choice([3, 10, 9]):02d}.{rng.choice([2025, 2026])}"
+            day = rng.choice([day, "29.03.2026", "25.10.2026"])
+            time = rng.choice(["08:45", "02:30", "00:00", "23:59"])
+            text = f"Einkauf {rng.choice(merchants)} {day}, {time}"
+            text += rng.choice(["", ", Debit Mastercard-Nr. 123456xxxxxx1234", " Debit Visa-Nr. 1", ",", " x"])
+        else:
+            parts = [rng.choice(words) for _ in range(rng.randrange(1, 6))]
+            if rng.random() < 0.5:
+                parts.insert(rng.randrange(len(parts) + 1), rng.choice(ibans_in_text))
+            if rng.random() < 0.3:
+                parts.insert(rng.randrange(len(parts) + 1), rng.choice(cards))
+            text = rng.choice([" ", "  ", " \u00a0", "\t"]).join(parts)
+            if rng.random() < 0.05:
+                text = "Ü" * 210
+        iban = rng.choice(["CH9300762011623852957", "CH56 0483 5012 3456 7800 9", "ch93 0076 2011 6238 5295 7", ""])
+        booked = rng.choice(days[:3] * 4 + days)
+        valuta = rng.choice([booked, "", "2026-09-02 00:00:00.0", "x"])
+        out.append([iban, booked, text, rng.choice(amounts), rng.choice(amounts), valuta])
+    return out
+
+
+def quoted(cell):
+    return '"' + cell.replace('"', '""') + '"' if any(c in cell for c in ';"\n') else cell
+
+
+@table("bankcsv/testdata/references.json")
+def references():
+    """bank_csv's rows of invented exports: UTF-8, with a byte order mark and as Windows-1252."""
+    from app.import_api import FIELDS
+
+    rng = random.Random(1111)
+    header = "IBAN;Booked At;Text;Credit/Debit Amount;Balance;Valuta Date"
+    files = []
+    for encoding, count in (("utf-8", 120), ("utf-8-sig", 40), ("cp1252", 40), ("utf-8", 200)):
+        lines = []
+        while len(lines) < count:
+            cells = bank_lines(rng, 1)[0]
+            text = ";".join(quoted(c) for c in cells)
+            try:
+                text.encode(encoding)
+            except UnicodeEncodeError:
+                continue
+            lines.append(text)
+        data = ("\n".join([header, *lines]) + "\n").encode(encoding)
+        rows = []
+        for r in bank_csv.rows(bank_csv.decode(data), FIELDS):
+            rows.append(
+                {
+                    **{f: r[f] for f in ("date", "amount", "category", "description", "reference")},
+                    "line": r["_line"],
+                    "iban": r["_iban"],
+                    "booked": r["_booked"].isoformat() if r["_booked"] else None,
+                    "valuta": r["_valuta"].isoformat() if r["_valuta"] else None,
+                    "balance": None if r["_balance"] is None else repr(r["_balance"]),
+                    "skip": r["_skip"],
+                }
+            )
+        files.append({"data": base64.b64encode(data).decode(), "rows": rows})
+    failing = []
+    for text in ("Einkauf X 31.02.2026, 08:00", "Einkauf X 01.13.2026, 08:00", "Einkauf X 01.09.2026, 24:00",
+                 "Einkauf X 00.09.2026, 08:00", "Einkauf X 01.09.0000, 08:00"):
+        data = f"{header}\nCH9300762011623852957;2026-09-01 00:00:00.0;{text};-5;10;\n"
+        try:
+            bank_csv.rows(data, FIELDS)
+            raised = False
+        except ValueError:
+            raised = True
+        failing.append({"text": data, "raises": raised})
+    return {"files": files, "failing": failing}
+
+
+@table("importer/testdata/texts.json")
+def import_texts():
+    """import_api.parse_file of JSON and CSV files: the rows, or what is refused."""
+    from app.import_api import FIELDS, parse_file
+
+    values = ['5', '5.0', '-0.0', '0', '1e3', '1E400', '-1e400', '123456789012345678901234567890', '0.1',
+              '1e-5', '1e16', '1.5e22', 'true', 'false', 'null', '"  x  "', '""', '[]', '{}', '[1, "a", null, true]',
+              '{"a": [1.5, {"b": "it\'s"}], "a": 2}', '"\\u00e4\\u0000"', '["\\n\\t\'\\"", "ä\u00a0\u200b"]',
+              'NaN', 'Infinity', '-Infinity', '"\\ud83d\\ude00"', '[["x"]]']
+    files = [("a.json", "[" + ",".join(
+        '{"date": %s, "amount": %s, "description": %s, "for": %s}' % (v, v, v, v) for v in values) + "]")]
+    files.append(("a.json", '{"transactions": [{"account": "Bank", "extra": 1}, {}]}'))
+    bad = ["{not json", "[", "[1,]", '{"a":}', '{"a" 1}', '{"a":1,}', '"abc', '[1] x', '{"a":"\\x"}', '{"a":"\x01"}',
+           '{"transactions": 5}', '[1]', '{}', '{"transactions": []}', "[]", '5', '"x"', "[\n{},\n  oops]", "{'a':1}",
+           '[01]', '[1.]', '[+1]', '[tru]', "[\u00a0]", '\ufeff[]', '[{"date":"x"}]   \n\n  x']
+    files += [("a.json", text) for text in bad]
+    files += [("x.txt", "  \n\t[{}]"), ("x.JSON", "5")]
+    csvs = [
+        "date,account\n1,2\n", "Date ; Account;Category\n 1 ;\"a;b\";c\n\n;;\n", "date,date\n1,2\n",
+        "a,b\n", "", "\n", "date\n\"multi\nline\"\nnext\n", "date,account\r\n1,2\r\n3\r\n",
+        "date,account\n1,2,3,4\n", "date,description\n1,a\"b\n2,\"open", "date,description\n1,\"a\"b,c\n",
+        "DATE,Straße,account\n x ,1, y\u00a0\n", "date,account\n1,\x002\n",
+    ]
+    files += [("a.csv", text) for text in csvs]
+    out = []
+    for name, text in files:
+        case = {"name": name, "text": text}
+        try:
+            rows, _ = parse_file(name, text.encode("utf-8"))
+            case["rows"] = [[r["_line"], *(r[f] for f in FIELDS)] for r in rows]
+        except HTTPException as error:
+            case["detail"] = error.detail
+        except Exception as error:  # the request fails
+            case["fails"] = type(error).__name__
+        out.append(case)
+    return {"files": out}
+
+
+@table("pytext/testdata/iso.json")
+def iso_values():
+    """datetime.fromisoformat and int() of invented and mangled texts."""
+    rng = random.Random(1112)
+    fixed = [
+        "2026-09-01", "20260901", "2026-9-1", "2026-09-01T12", "2026-09-01T12:30", "2026-09-01T1230", "2026-09-01 12:30:45",
+        "2026-09-01T12:30:45.1", "2026-09-01T12:30:45,123456789", "2026-09-01T12:30:45.123+02:00", "2026-09-01T12:30Z",
+        "2026-09-01T12:30z", "2026-09-01T", "2026-09-01x", "2026-09-01x12", "2026-09-01ü12:00", "2026-09-01T24:00",
+        "2026-09-01T24:00:01", "2026-12-31T24:00", "9999-12-31T24:00", "2026-W36", "2026-W36-2", "2026W362", "2026-W53-1",
+        "2025-W53-1", "2026-W00-1", "2026-W36-8", "2026-09-01T12:00+24:00", "2026-09-01T12:00+23:59",
+        "2026-09-01T12:00-00:00:00.000001", "2026-09-01T12:00+0200", "2026-09-01T12:00+02", "2026-09-01T12:00 +02:00",
+        "0001-01-01T00:00+01:00", "0000-01-01", "2026-02-29", "2028-02-29", "2026-09-01T12:00:00+02:00:30",
+        "2026-09-01T12.5", "2026-09-01T12:30:45.", "2026-09-01T12:3045", "2026-09-01T1230:45", "２０２６-09-01",
+    ]
+    alphabet = "0123456789012345-:T .,+ZW x"
+    for _ in range(1500):
+        base = list(rng.choice(fixed))
+        for _ in range(rng.randrange(1, 4)):
+            at = rng.randrange(len(base) + 1)
+            kind = rng.randrange(3)
+            if kind == 0:
+                base.insert(at, rng.choice(alphabet))
+            elif base and at < len(base):
+                if kind == 1:
+                    del base[at]
+                else:
+                    base[at] = rng.choice(alphabet)
+        fixed.append("".join(base))
+    iso = []
+    for text in fixed:
+        try:
+            value = datetime.fromisoformat(text)
+        except ValueError:
+            iso.append({"text": text, "ok": False})
+            continue
+        offset = value.utcoffset()
+        iso.append(
+            {
+                "text": text,
+                "ok": True,
+                "wall": value.replace(tzinfo=None).isoformat(),
+                "offset": None if offset is None else offset // timedelta(microseconds=1),
+            }
+        )
+    ints = ["1", " 2 ", "\t-3\n", "+4", "1_000", "1__0", "_1", "1_", "0x1", "", " ", "1.0", "١٢", "００７", "²", "--1",
+            "+ 1", "007", "\u00a05\u2003", "\x1c6", "1\x00", "9" * 4300, "9" * 4301, "-" + "0" * 4301]
+    numbers = []
+    for text in ints:
+        try:
+            numbers.append({"text": text, "value": str(int(text))})
+        except ValueError:
+            numbers.append({"text": text, "value": None})
+    return {"iso": iso, "int": numbers}
+
+
+@table("importrules/testdata/rules.json")
+def import_rule_matching():
+    """import_rules' pattern, find and toml_block."""
+    from app import import_rules
+
+    rng = random.Random(1113)
+    atoms = ["a", "A", "s", "ſ", "S", "i", "I", "ı", "İ", "k", "K", "\u212a", "µ", "μ", "Μ", "ß", "ẞ", "ss", "σ", "ς",
+             "Σ", "β", "ϐ", "θ", "ϑ", "ǅ", "ǆ", "ﬅ", "ﬆ", "é", "É", "e\u0301", "ͅ", "ι", "1", "١", "½", "²", "Ⅳ",
+             " ", "-", ".", "_", "&", "/", "*", "(", "\u00a0", "\n", "中", "ά", "Ω", "ω", "\u2126", "ǈ", "ꙋ", "ᲈ", "ₐ"]
+    cases = []
+    for _ in range(3000):
+        text = "".join(rng.choice(atoms) for _ in range(rng.randrange(1, 5)))
+        around = lambda: "".join(rng.choice(atoms) for _ in range(rng.randrange(0, 3)))  # noqa: E731
+        body = text.strip()
+        body = rng.choice([body, body.upper(), body.lower(), body.swapcase(), body.casefold()])
+        description = around() + body + around()
+        if rng.random() < 0.3:
+            description += " " + text.strip()
+        found = bool(import_rules.pattern(text).search(description))
+        cases.append({"text": text, "description": description, "found": found})
+    escapes = []
+    for text in ["".join(map(chr, range(128))), "a b#c~d&e", "Café \"x\" \\ $^|", "\u00a0ü\t\r\n\v\f"]:
+        income = models.Category(name='Lohn "x" \\', type=models.CategoryType.INCOME)
+        transfer = models.Category(name="Transfer", type=models.CategoryType.TRANSFER)
+        escapes.append(
+            {
+                "text": text,
+                "category": income.name,
+                "toml": import_rules.toml_block(text, income),
+                "transfer": import_rules.toml_block(text, transfer),
+            }
+        )
+    return {"cases": cases, "toml": escapes}
+
+
+@table("importer/testdata/schema.json")
+def import_schema_bytes():
+    """GET /import/schema as FastAPI writes it, for a family set up with the statements the Go test runs too."""
+    from app import import_api
+
+    def text(value):
+        return "'" + value.replace("'", "''") + "'"
+
+    setup = [
+        "DELETE FROM import_rules",
+        "DELETE FROM categories",
+        "DELETE FROM users",
+    ]
+    for uid, name, role, allowance in (
+        ("u1", "mum", "PARENT", 1), ("u2", "Dad", "PARENT", 1), ("u3", "timmy", "CHILD", 0), ("u4", "Ärni", "CHILD", 0),
+        ("u5", "teen", "CHILD", 1),
+    ):
+        setup.append(
+            "INSERT INTO users (id, username, role, has_allowance, privacy_enabled, is_active) "
+            f"VALUES ('{uid}', {text(name)}, '{role}', {allowance}, 0, 1)"
+        )
+    setup.append("INSERT INTO shares (id, owner_id, grantee_id, level) VALUES ('s1', 'u2', 'u1', 'EDIT')")
+    for aid, owner, name in (("a1", "u1", "zebra"), ("a2", "u1", "Bank"), ("a3", "u2", "Bank"), ("a4", "u2", "ärger"),
+                             ("a5", "u5", 'Teen "Sack"'), ("a6", "u1", "<Cash> & more\u2028")):
+        setup.append(
+            f"INSERT INTO accounts (id, user_id, name, type) VALUES ('{aid}', '{owner}', {text(name)}, 'BANK')"
+        )
+    for i, (name, kind, system) in enumerate(
+        (("Groceries", "EXPENSE", None), ("apples", "EXPENSE", None), ("Zoo", "EXPENSE", None),
+         ("Äpfel", "EXPENSE", None), ("Salary", "INCOME", None), ("Settle up", "TRANSFER", "SETTLE_UP"),
+         ("Transfer", "TRANSFER", "TRANSFER"), ("Unsorted", "EXPENSE", "UNSORTED"), ("straße", "INCOME", None),
+         ("Strasse 2", "EXPENSE", None))
+    ):
+        setup.append(
+            "INSERT INTO categories (id, name, type, is_global, system_key) "
+            f"VALUES ('c{i}', {text(name)}, '{kind}', 1, {text(system) if system else 'NULL'})"
+        )
+    for i, name in enumerate(("Equal 50/50", "alles")):
+        setup.append(f"INSERT INTO splits (id, name, shares) VALUES ('p{i}', {text(name)}, '{{\"u1\": 100}}')")
+    for i, name in enumerate(("Velo", "auto")):
+        setup.append(
+            "INSERT INTO assets (id, name, price, purchase_date, lifespan_years, owner_id) "
+            f"VALUES ('i{i}', {text(name)}, 100, '2026-01-01', 5, 'u1')"
+        )
+    for i, (name, category) in enumerate((("COOP", "c0"), ('Lohn "AG" </x>', "c4"))):
+        setup.append(
+            "INSERT INTO import_rules (id, text, category_id, receipt_expected, created_at) "
+            f"VALUES ('r{i}', {text(name)}, '{category}', 0, '2026-01-0{i + 1} 00:00:00.000000')"
+        )
+    engine = create_engine("sqlite://")
+    models.Base.metadata.create_all(engine)
+    out = []
+    with Session(engine) as db:
+        connection = db.connection()
+        for statement in setup:
+            connection.exec_driver_sql(statement)
+        for user in ("u1", "u5"):
+            schema = import_api.import_schema(db.get(models.User, user), db)
+            body = json.dumps(schema, ensure_ascii=False, allow_nan=False, indent=None, separators=(",", ":"))
+            out.append({"user": user, "schema": body})
+    return {"setup": setup, "users": out}
+
+
 def main(wanted):
     if wanted == ["--list"]:
         print("\n".join(TABLES))

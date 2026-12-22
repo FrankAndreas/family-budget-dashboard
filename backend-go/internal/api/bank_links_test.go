@@ -1,7 +1,6 @@
 package api_test
 
 // tests/test_bank_links.py: a receipt fits the bank amount; bank lines are linked, unlinked and booked by hand.
-// statement() stands for the import, which comes in task 11.
 
 import (
 	"fmt"
@@ -22,7 +21,7 @@ func itemsOf(w *apitest.World, category string, amounts ...float64) []M {
 
 func imported(w *apitest.World, headers apitest.Headers, account string, amount float64, text string) map[string]any {
 	w.T.Helper()
-	statement(w, account, bankLine(text, amount))
+	statement(w, headers, account, bankLine(text, amount))
 	for _, b := range listedTx(w, headers, account, "") {
 		if b["description"] == text {
 			return b

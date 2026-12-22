@@ -28,3 +28,6 @@ DELETE FROM transactions WHERE account_id = ?;
 
 -- name: DeleteAccount :exec
 DELETE FROM accounts WHERE id = ?;
+
+-- name: AllAccounts :many
+SELECT * FROM accounts;

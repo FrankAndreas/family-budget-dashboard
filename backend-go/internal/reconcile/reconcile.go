@@ -308,18 +308,23 @@ func CandidatesForLine(
 	if err != nil {
 		return nil, err
 	}
+	return Candidates(bookings, *day, lineAmount, exclude), nil
+}
+
+// Candidates is CandidatesForLine among these bookings of the account (those without a bank row).
+func Candidates(bookings []q.Transaction, day stored.Date, lineAmount float64, exclude map[string]bool) []q.Transaction {
 	found := []ranked{}
 	for _, t := range bookings {
 		value := amount(t.Amount)
 		if exclude[t.ID] || (value < 0) != (lineAmount < 0) || !(math.Abs(value-lineAmount) <= Tolerance) {
 			continue
 		}
-		distance := days(*day, swisstime.Day(t.Date.V.Time))
+		distance := days(day, swisstime.Day(t.Date.V.Time))
 		if distance >= -30 && distance <= 3 {
 			found = append(found, ranked{t, inexact(value, lineAmount), abs(distance)})
 		}
 	}
-	return best(found), nil
+	return best(found)
 }
 
 // PaymentsForReceipt are the bank bookings a receipt could go onto: expenses on the account with a bank row and no
