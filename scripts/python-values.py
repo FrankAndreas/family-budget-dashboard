@@ -38,7 +38,8 @@ from pydantic import TypeAdapter  # noqa: E402
 from python_multipart.multipart import parse_options_header  # noqa: E402
 from app import bank_csv, crud, database, emails, emails_api, finance, i18n, messages, models, money, names  # noqa: E402
 from app import privacy, reports  # noqa: E402
-from app import attachments, categories_api, ibans, receipt_ai, rule_presets, schemas  # noqa: E402
+from app import ask_api, attachments, categories_api, ibans, receipt_ai, receipt_files, rule_presets, schemas  # noqa: E402
+from app import spending_ask  # noqa: E402
 from app import items as item_rules, month_check, reconcile, users_api  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
@@ -1622,6 +1623,441 @@ def wish_steps():
     i18n.set_current(None)
     engine.dispose()
     return {"setup": setup, "steps": steps}
+
+
+# ---- Reading receipts and asking about spending: what is filtered, sent and taken from an answer (Task 9) ----
+
+PERSONAL_TEXTS = [
+    "",
+    "Brot 3.50\nTotal 3.50",
+    "Von: Max Muster <max.muster@example.ch>\nBrot 3.50",
+    "  > An: Erika Beispiel\r\n> Cc : Beispiel AG\r\nBrot 3.50\r\n",
+    "FROM: a\nTo:b\nBcc:\tc\nReply-To: d\nKopie: e\nAntwort an: f\nDe: g\nÀ: h\nà : i\nan: j",
+    "Date: Fri\nSubject: Ihre Bestellung 4711\nLieferant: X\nVonlaufen: 3.50",
+    "Kunde an: Max Muster 3.50\nTotal an der Kasse: 3.50",
+    "kopİe: x\nKopıe: y\nAn:\nBrot",
+    "info@example.ch, é@example.ch, josé.müller+shop@bücher.example.ch",
+    "a@b, a@b.c, @example.ch, x.y@z-w.example.co.uk. Ende",
+    "٤@example.ch ²@x.ch _@_._",
+    "079 123 45 67",
+    "+41 79 123 45 67 und +41791234567",
+    "0041 44 123 45 67, 0041441234567",
+    "044 123 45 67 044/123 45 67 044-123-45-67",
+    "Tel.079 123 45 67. Tel:(044) 123 45 67",
+    "x0791234567 ü0791234567 é079 123 45 67 ß0041 44 123 45 67",
+    "0791234567x 079 123 45 67ü 079 123 45 678 0791234567_",
+    "CH93 0076 2011 6238 5295 7",
+    "079\t123\t45\t67 079  123 45 67",
+    "0٧9 123 45 67 ０79 123 45 67",
+    "41 79 123 45 67 1+41 79 123 45 67 00 41 79 123 45 67 100411234567890",
+    "Überweisung an Zoë Muster, 079 123 45 67",
+    "Total 12.50\x0cSeite 2",
+    "an: Max\u2028to: Erika",
+]
+
+HTML_PAGES = [
+    "<html><script>steal()</script><p>Total CHF 12.50</p></html>",
+    "<html>\r\n<head><title>Quittung &amp; Dank</title><style>p { color: red }</style></head>\r\n<body>\r\n"
+    "<div>Brot</div>\r\n<div>3.50&nbsp;CHF</div>\r\n\r\n\r\n<table><tr><td>Total</td><td>3.50</td></tr></table>"
+    "</body>\r\n</html>\r\n",
+    "a<br>b<br/>c<br />d<P>e</P><ul><li>f<li>g</ul><h1>h</h1><span>i</span><b>j</b>",
+    "<p>&lt;kein Tag&gt; &euro; &#128; &#x41; &unknown; &amp &copy2026 Z&uuml;rich</p>",
+    "<p><!-- versteckt 9.99 --><![CDATA[x]]><!DOCTYPE html><?pi x?>sichtbar</p>",
+    "<noscript><p>ohne 1.00</p></noscript><textarea><p>&amp;</p></textarea><iframe><p>&amp;</p></iframe>",
+    "<style>x</style><script><p>a</p></script><script/>danach<style/>auch",
+    "</script>vor<script>weg</style>weg</script>nach</style>noch",
+    "ein < zwei <3 Franken> 4.50",
+    "<p>AT&T Store</p>Fish & Chips 12.50",
+    "<p>Total</p>M&M",
+    "<p>Total</p>M&M 1.00",
+    "<p>Total</p>x &amp; y &lt",
+    "<a href='https://example.ch/x?a=1&b=2'>Link</a>",
+    "nur Text\n\n\n\nmit Leerzeilen\n \t \nhier\u00a0\n\u3000\nda",
+    "<div\nclass='x'\n>mehrzeilig</div>\r\n",
+    "<P>gross</P><BR>klein<Div>auch</Div>",
+    "<p>offen",
+    "<p>ohne Ende <b",
+]
+
+
+def raw_mail(*lines, body=b""):
+    return ("\r\n".join(lines) + "\r\n\r\n").encode() + body
+
+
+def mixed(*parts, boundary="=_b1", kind="mixed", headers=()):
+    head = ["From: shop@example.ch", "Subject: Quittung", "MIME-Version: 1.0", *headers,
+            f'Content-Type: multipart/{kind}; boundary="{boundary}"']
+    body = b"".join(f"--{boundary}\r\n".encode() + part + b"\r\n" for part in parts)
+    return raw_mail(*head, body=body + f"--{boundary}--\r\nepilogue 9.99\r\n".encode())
+
+
+def mime(kind, body, *headers):
+    return raw_mail(f"Content-Type: {kind}", *headers, body=body)
+
+
+def b64(data):
+    return base64.encodebytes(data).replace(b"\n", b"\r\n")
+
+
+PLAIN = 'text/plain; charset="utf-8"'
+# A 2 × 2 PNG, written out so that the table doesn't depend on a library's compression
+TINY_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAC0lEQVR4nGNggAEAAAoAAc6e0boAAAAASUVORK5CYII="
+)
+
+
+def receipt_mails():
+    """Invented mails: charsets, encodings, nesting, attachments, broken ones."""
+    sys.path.insert(0, str(ROOT / "tests"))
+    from files import pdf_with_text
+
+    pdf = pdf_with_text(["Velo-Hose 79.90"])
+    attached = mime("application/pdf", b64(pdf), "Content-Transfer-Encoding: base64",
+                    'Content-Disposition: attachment; filename="q.pdf"')
+    image = mime("image/png", b64(TINY_PNG), "Content-Transfer-Encoding: base64",
+                 "Content-Disposition: ATTACHMENT; filename*=utf-8''Beleg%20%C3%BC.png")
+    words = "Von: Zoë Müller\r\nAn: zoe@example.ch\r\nTel. 079 123 45 67\r\nKäse 12.50\r\n".encode()
+    html = "<html><body><p>Brot&nbsp;3.50</p><script>x</script><p>Total 3.50</p></body></html>".encode()
+    mails = {
+        "simple": mime(PLAIN, words, "Subject: =?utf-8?q?Quittung_f=C3=BCr_Zo=C3=AB?=", "Content-Transfer-Encoding: 8bit"),
+        "no content type": raw_mail("Subject: x", body=words),
+        "latin-1 qp": mime("text/plain; charset=ISO-8859-1",
+                           b"K=E4se 12.50 =\r\nweiter=\nund=3D=3d== =zz =\r\nEnde=", "Content-Transfer-Encoding: Quoted-Printable"),
+        "windows-1252": mime("text/plain; charset=windows-1252", b"\x80 12.50 \x93Brot\x94"),
+        "latin-9": mime("text/plain; charset=iso-8859-15", b"\xa4 12.50"),
+        "cp1252 alias": mime("text/plain; charset=cp1252", b"\x80 1.00"),
+        "utf-16": mime("text/plain; charset=utf-16", "Brot 3.50".encode("utf-16"), "Content-Transfer-Encoding: 8bit"),
+        "broken utf-8": mime(PLAIN, b"A\xc3 B\xe2\x82 C\xf0\x90\x80 D\xed\xa0\x80 E\xff 1.00"),
+        "ascii with 8 bit": mime("text/plain; charset=us-ascii", "Käse 1.00".encode()),
+        "base64": mime(PLAIN, b64(words), "Content-Transfer-Encoding: BASE64"),
+        "base64 broken": mime(PLAIN, b"QnJvdCAzLjUw!!\r\n", "Content-Transfer-Encoding: base64"),
+        "base64 no padding": mime(PLAIN, b"QnJvdCAzLjU", "Content-Transfer-Encoding: base64"),
+        "html only": mime("text/html; charset=utf-8", html),
+        "alternative": mixed(mime(PLAIN, b"Plain 1.00"), mime("text/html", html), kind="alternative"),
+        "alternative html first": mixed(mime("text/html", html), mime(PLAIN, b"Plain 1.00"), kind="alternative"),
+        "empty plain beside html": mixed(mime(PLAIN, b""), mime("text/html", html), kind="alternative"),
+        "nested": mixed(mixed(mixed(mime(PLAIN, b"tief 1.00"), boundary="c", kind="alternative"), boundary="b",
+                              kind="related")),
+        "related starts with html": mixed(mime("text/html", html), mime("image/png", b""), kind="related"),
+        "related with start": mixed(
+            mime(PLAIN, b"eins 1.00", "Content-ID: <a>"), mime(PLAIN, b"zwei 2.00", "Content-ID: <b>"),
+            kind='related; start="<b>"'),
+        "plain in an attached mail is not the body": mixed(
+            mime("message/rfc822", mime(PLAIN, b"innen 5.00"))),
+        "attached text is not the body": mixed(
+            mime(PLAIN, b"Anhang 5.00", "Content-Disposition: attachment"), mime("text/html", html)),
+        "inline text": mixed(mime(PLAIN, b"inline 5.00", "Content-Disposition: inline")),
+        "digest": mixed(raw_mail("X: y", body=mime(PLAIN, b"digest 5.00")), kind="digest"),
+        "pdf attached, no amount": mixed(mime(PLAIN, b"Im Anhang."), attached),
+        "pdf attached, amount in text": mixed(mime(PLAIN, b"Total 79.90"), attached),
+        "pdf in an attached mail": mixed(mime(PLAIN, b"weiter"), mime("message/rfc822", mixed(attached, boundary="in"))),
+        "pdf inline is not taken": mixed(mime(PLAIN, b"Im Anhang."), mime("application/pdf", pdf)),
+        "picture attached": mixed(mime(PLAIN, b""), image),
+        "attachment that is none": mixed(mime(PLAIN, b"x"), mime("application/pdf", b"not a pdf",
+                                                                 "Content-Disposition: attachment")),
+        "gif attachment is not taken": mixed(mime(PLAIN, b"ohne"), mime("image/gif", b"GIF89a",
+                                                                        "Content-Disposition: attachment")),
+        "no boundary": mime("multipart/mixed", b"Total 3.50"),
+        "boundary never found": mime('multipart/mixed; boundary="nie"', b"Total 3.50"),
+        "not closed": mime('multipart/mixed; boundary="x"', b"preamble\r\n--x\r\nContent-Type: text/plain\r\n\r\n1.00"),
+        "content type without a slash": mime("plain", b"Total 3.50"),
+        "only a picture": mime("image/png", b64(TINY_PNG), "Content-Transfer-Encoding: base64"),
+        "empty": mime(PLAIN, b""),
+        "blank": mime(PLAIN, b" \r\n \r\n"),
+        "bare newlines": b"From: a@example.ch\nSubject: x\nContent-Type: text/plain\n\nVon: A\nBrot 3.50\n",
+        "body without blank line": b"Subject: x\r\nBrot 3.50\r\nTotal 3.50\r\n",
+        "forwarded": mime(PLAIN, (
+            "Hallo\r\n\r\n---------- Forwarded message ---------\r\nVon: Max Muster <max@example.ch>\r\n"
+            "Date: Fri, 23 Oct 2026\r\nSubject: Bestellung 4711\r\nTo: <familie@example.ch>\r\nAn: Erika Beispiel\r\n"
+            "Lieferadresse: Musterweg 1, Tel. +41 79 123 45 67\r\nBrot 3.50\r\nTotal 3.50\r\n").encode()),
+    }
+    return mails
+
+
+@table("receiptfiles/testdata/filters.json")
+def receipt_filters():
+    mails = []
+    for name, raw in receipt_mails().items():
+        message = email_message(raw)
+        attachment = None
+        if not receipt_files.AMOUNT.search(receipt_files.mail_text(message).strip()):
+            attachment = receipt_files.mail_attachment(message)
+        case = {"name": name, "raw": base64.b64encode(raw).decode()}
+        if attachment:
+            # What a PDF's text or a picture becomes isn't Python's byte for byte: only which attachment is read
+            case["attachment"] = attachment[0]
+            case["data"] = base64.b64encode(attachment[1]).decode()
+        else:
+            try:
+                case["text"] = receipt_files.ai_content("message/rfc822", raw)[0]["text"]
+            except receipt_files.Unreadable:
+                case["unreadable"] = True
+        mails.append(case)
+    return {
+        "personal": [{"text": t, "out": receipt_files.without_personal(t)} for t in PERSONAL_TEXTS],
+        "html": [{"html": h, "out": receipt_files.html_text(h)} for h in HTML_PAGES],
+        "mails": mails,
+    }
+
+
+def email_message(raw):
+    import email
+    import email.policy
+
+    return email.message_from_bytes(raw, policy=email.policy.default)
+
+
+@contextmanager
+def the_ai(answer="{}", refuse_schema=False, reads="30", language="de"):
+    """The AI's settings and service: what would be sent is remembered, `answer` is what it says."""
+    import io
+    import urllib.error
+
+    sent = []
+
+    def service(request, timeout):
+        sent.append(request.data.decode())
+        if refuse_schema and b"response_format" in request.data:
+            raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", {}, None)
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": answer}}]}).encode())
+
+    kept = receipt_ai.urllib.request.urlopen
+    values = {"INFOMANIAK_AI_TOKEN": "tok", "INFOMANIAK_AI_PRODUCT_ID": "pid", "RECEIPT_AI_READS_PER_HOUR": reads}
+    os.environ.update(values)
+    receipt_ai.urllib.request.urlopen = service
+    receipt_ai.InfomaniakClient.schema_supported = True
+    i18n.set_current(language)
+    try:
+        yield sent
+    finally:
+        receipt_ai.urllib.request.urlopen = kept
+        receipt_ai.InfomaniakClient.schema_supported = True
+        i18n.set_current(None)
+        for name in values:
+            del os.environ[name]
+
+
+ANSWERS = [
+    "", "Ich kann das nicht lesen.", "[1, 2]", "{}", "{kaputt}", '{"a": 1} und {"b": 2}', 'x ```json\n{"total": 5}\n``` y',
+    '{"shop": "Migros", "date": "2026-10-20", "total": 83.40, "items": [{"name": "Brot", "amount": "3,50", '
+    '"category": "lebensmittel", "tags": []}, {"name": "Velo-Hose", "amount": "CHF 79.90", "category": "CLOTHING", '
+    '"tags": ["velo", "Erfunden", "VELO", "Äpfel"]}]}',
+    '{"total": 10, "items": [{"name": "Ding", "amount": 7, "category": "Erfunden"}, {"name": "Rabatt", '
+    '"amount": -1.5, "category": "Groceries"}, {"name": "Kaputt", "amount": "viel", "category": "Groceries"}]}',
+    '{"shop": null, "date": null, "total": null, "items": null}',
+    '{"shop": 12, "date": 20261020.5, "total": "1\'234.55", "items": [1, "x", null, {}, {"name": "  ", "amount": true}, '
+    '{"name": 0, "amount": 0.0, "tags": "velo"}, {"name": 7.0, "amount": "-2.00"}, {"name": false, "amount": "’5"}]}',
+    '{"shop": "' + "s" * 130 + ' ", "date": "2026-10-01T10:00:00", "total": "5.00", "items": [{"name": "  '
+    + "x" * 200 + '", "amount": 5, "category": "Groceries"}]}',
+    '{"total": 0, "items": []}', '{"items": [{"amount": 0.1}, {"amount": 0.2}]}', '{"total": 0.3, "items": '
+    '[{"amount": 0.1}, {"amount": 0.2}]}', '{"total": 2.675, "items": [{"amount": 1.005}, {"amount": "1,005"}]}',
+    '{"total": 1, "items": [' + ",".join(['{"name": "a", "amount": 0.01}'] * 150) + "]}",
+    '{"total": 1, "total": 2}', '{"total": true}', '{"total": "abc", "items": {"a": 1}}',
+]
+
+AI_CATEGORIES = [
+    # id, name, type, system_key, default_key
+    ("c-food", "Groceries", "EXPENSE", None, "GROCERIES"), ("c-clothes", "Clothing", "EXPENSE", None, "CLOTHING"),
+    ("c-own", 'äpfel "&" <Co>', "EXPENSE", None, None), ("c-zoo", "Zoo", "EXPENSE", None, None),
+    ("c-unsorted", "Unsorted", "EXPENSE", "UNSORTED", None), ("c-pay", "Salary", "INCOME", None, "SALARY"),
+    ("c-other", "Other Income", "INCOME", "OTHER_INCOME", None), ("c-gift", "Götti-Batzen", "INCOME", None, None),
+    ("c-settle", "Settle up", "TRANSFER", "SETTLE_UP", None),
+]
+AI_TAGS = [("t-velo", "Velo"), ("t-apple", "Äpfel"), ("t-garden", "garden"), ("t-zebra", "Zebra")]
+BANK_TEXTS_OUT = [
+    "Coop Stans", "TWINT an Max Muster", "TWINT Zahlung Kiosk", "TWINTED an x", "Überweisung an Erika",
+    "überweisung AN Zoë", "Zahlung von Zoë", "Dauerauftrag  an Vermieter", "Gutschrift\tfrom x", "xÜberweisung an y",
+    "éZahlung an y", "Zahlung anders", "Zahlung annähernd", "Auftrag to", "TRANSFER TO x", "Payment from y",
+    "Zahlung an", "Migros “Zürich” \\ 😀", "TWINT erhalten", "Mastercard TWINT: +41 79 … gesendet", "TWINT ansehen",
+    "twint İan", "TWİNT an x", "Zahlung\nan x",
+]
+ARTICLE_NAMES = ["Brot", "Zahnpasta \"fresh\"", "Äpfel 1kg", "Bier & Wein", "Ünknown"]
+
+
+def ai_session(name, language="de"):
+    setup = [
+        "INSERT INTO users (id, username, role, has_allowance, privacy_enabled, is_active, settings, failed_logins, "
+        "lockouts, wrong_pins, token_version) VALUES ('u', 'mum', 'PARENT', 1, 0, 1, '{}', 0, 0, 0, 0)"
+    ]
+    quoted = lambda v: "NULL" if v is None else "'" + v.replace("'", "''") + "'"
+    for ident, name_, kind, system, default in AI_CATEGORIES:
+        values = ", ".join(map(quoted, (ident, name_, kind, system, default)))
+        setup.append(f"INSERT INTO categories (id, name, type, system_key, default_key, is_global) VALUES ({values}, 1)")
+    for ident, tag in AI_TAGS:
+        setup.append(f"INSERT INTO tags (id, name) VALUES ('{ident}', '{tag}')")
+    return Session(views_database(name, setup))
+
+
+@table("ai/testdata/ai.json")
+def ai_texts():
+    categories = {"groceries": "c-food", "lebensmittel": "c-food", "clothing": "c-clothes", "äpfel": "c-own"}
+    tags = {"velo": "t-velo", "äpfel": "t-apple"}
+    shown = ["Lebensmittel", 'äpfel "&" <Co> {x}']
+    prompts, texts, articles = [], [], []
+    for lang in ("de", "en", "fr"):
+        for names in ((shown, ["Velo", "Äpfel"]), ([], [])):
+            prompts.append({"lang": lang, "categories": names[0], "tags": names[1],
+                            "out": receipt_ai.prompt(names[0], names[1], lang)})
+            articles.append({"lang": lang, "categories": names[0], "tags": names[1], "names": ARTICLE_NAMES,
+                             "out": receipt_ai.article_prompt(names[0], names[1], ARTICLE_NAMES, lang)})
+        out, in_ = ['a "b" \\ \n\t\x01 € 😀 \u2028', "Äpfel"], []
+        texts.append({"lang": lang, "expense": shown, "income": ["Lohn"], "texts_out": out, "texts_in": in_,
+                      "out": receipt_ai.text_prompt(shown, ["Lohn"], out, in_, lang)})
+    parsed = []
+    for answer in ANSWERS:
+        case = {"answer": answer}
+        try:
+            case["draft"] = json.dumps(receipt_ai.parse(answer, categories, tags, "c-unsorted"))
+        except ValueError:
+            case["refused"] = True
+        parsed.append(case)
+    amounts = [3.5, "3,50", "CHF 3.50", "-2.00", 2.675, -0.001, 7, "1'234.5", "1’234,55", "x", "", None, True, [1],
+               "Fr. -.50", "12.-", "٣.٥", "3.5.5", "-3 ,5", {"a": 1}]
+    allowed_out = {"groceries": "Lebensmittel", "lebensmittel": "Lebensmittel"}
+    allowed_in = {"salary": "Lohn", "lohn": "Lohn"}
+    out, in_ = ["Coop", "Kiosk", "A", "B", "C"], ["Arbeit", "Coop"]
+    parsed_texts, parsed_articles = [], []
+    for answer in [
+        "", "x", "[]", "{kaputt}", "{}",
+        'Gern: {"Coop": " GROCERIES ", "Kiosk": "Salary", "Arbeit": "lohn", "A": null, "B": 5, "C": ["Groceries"], "Z": "Lohn"}',
+    ]:
+        case = {"answer": answer}
+        try:
+            case["found"] = receipt_ai.parse_texts(answer, allowed_out, allowed_in, out, in_)
+        except ValueError:
+            case["refused"] = True
+        parsed_texts.append(case)
+    for answer in [
+        "", "[]", "{kaputt}",
+        '{"Brot": {"category": " Groceries ", "tags": ["Velo", " velo ", "ÄPFEL", "x", 1]}, "A": {"category": "nix"}, '
+        '"B": "Groceries", "C": {"category": "lebensmittel", "tags": "velo"}, "D": {"tags": ["velo"]}, '
+        '"E": {"category": "groceries"}}',
+    ]:
+        case = {"answer": answer, "names": ["Brot", "A", "B", "C", "D", "E", "F"]}
+        try:
+            case["found"] = receipt_ai.parse_articles(answer, categories, tags, case["names"])
+        except ValueError:
+            case["refused"] = True
+        parsed_articles.append(case)
+    requests = []
+    parts = [
+        [{"type": "text", "text": 'Frage "x" \\ \n <a&b> äöü € 😀 \u2028 \x7f \x01'}],
+        [{"type": "text", "text": "q"}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,/9j/4+A="}}],
+    ]
+    for content in parts:
+        for schema in (None, spending_ask.SCHEMA):
+            with the_ai(refuse_schema=True) as sent:
+                settings = receipt_ai.Settings("tok", "pid", receipt_ai.DEFAULT_MODEL, 30)
+                receipt_ai.InfomaniakClient(settings).complete(content, schema=schema)
+                requests.append({"content": content, "schema": schema is not None, "sent": sent})
+    return {
+        "prompts": prompts,
+        "text_prompts": texts,
+        "article_prompts": articles,
+        "parse": parsed,
+        "amounts": [{"value": json.dumps(v), "amount": receipt_ai.amount(v)} for v in amounts],
+        "parse_texts": parsed_texts,
+        "parse_articles": parsed_articles,
+        "people": [{"text": t, "found": bool(receipt_ai.PERSON_TO_PERSON.search(t))} for t in BANK_TEXTS_OUT],
+        "requests": requests,
+    }
+
+
+@table("api/testdata/ai_requests.json")
+def ai_requests():
+    """The whole requests the app sends for a family, byte for byte, and what it answers."""
+    cases = []
+    mail = b"From: shop@example.ch\r\nSubject: Quittung\r\n" + receipt_mails()["forwarded"]
+    draft = ('{"shop": "Muster", "date": "2026-10-23", "total": 7, "items": [{"name": "Brot", "amount": 3.5, '
+             '"category": "Lebensmittel", "tags": ["velo"]}]}')
+    query = ('{"kind": "expense", "category": "groceries", "tag": null, "from": "2026-09", "to": "2026-10", '
+             '"compare": true}')
+    kept_today = reports.today
+    reports.today = lambda: date(2026, 11, 15)
+    try:
+        for lang in ("de", "en"):
+            with ai_session(f"ai-{lang}") as db:
+                user = db.get(models.User, "u")
+                with the_ai(draft, language=lang) as sent:
+                    answer = receipt_ai.ai_draft(db, receipt_ai.file_content("m.eml", mail))
+                    cases.append({"name": "read", "lang": lang, "sent": sent, "answer": answer})
+                with the_ai(query, language=lang) as sent:
+                    body = ask_api.Question(question="  Wie viel für Äpfel & «Velos»?  ")
+                    answer = ask_api.ask(body, user, db)
+                    cases.append({"name": "ask", "lang": lang, "sent": sent, "answer": answer})
+                with the_ai('{"Coop Stans": "lebensmittel"}', language=lang) as sent:
+                    found = receipt_ai.suggest(db, user, BANK_TEXTS_OUT, ["Lohn März", "Zahlung von Zoë"])
+                    cases.append({"name": "suggest", "lang": lang, "sent": sent, "answer": list(found)})
+                with the_ai('{"Brot": {"category": "Lebensmittel", "tags": ["velo"]}}', language=lang) as sent:
+                    found = receipt_ai.suggest_articles(db, user, ARTICLE_NAMES)
+                    cases.append({"name": "articles", "lang": lang, "sent": sent, "answer": list(found)})
+    finally:
+        reports.today = kept_today
+    return {
+        "categories": [list(c) for c in AI_CATEGORIES],
+        "tags": [list(t) for t in AI_TAGS],
+        "mail": [{"raw": base64.b64encode(mail).decode(), "bank_texts": BANK_TEXTS_OUT, "articles": ARTICLE_NAMES}],
+        "cases": cases,
+    }
+
+
+@table("ask/testdata/ask.json")
+def asking():
+    today = date(2026, 11, 15)
+    prompts = []
+    for language in ("de", "en", "fr"):
+        for question, names, tags in [("Wie viel für Velos? {x} \"y\"", ["Groceries", "Salary"], ["Velo", "Äpfel"]),
+                                      ("q", [], [])]:
+            prompts.append({"question": question, "categories": names, "tags": tags, "lang": language,
+                            "out": spending_ask.prompt(question, names, tags, today, language)})
+
+    def answer(**fields):
+        query = {"kind": "expense", "category": None, "tag": None, "from": "2026-11", "to": "2026-11", "compare": False}
+        return json.dumps({**query, **fields}, ensure_ascii=False)
+
+    answers = [
+        answer(), answer(category="groceries"), answer(category="LEBENSMITTEL"), answer(tag="VELO"),
+        answer(tag="äpfel"), answer(kind="income"), answer(kind="income", category="Lohn"),
+        answer(kind="income", category="Groceries"), answer(category="Salary"), answer(category="Settle up"),
+        answer(category="Yachts"), answer(tag="Boat"), answer(category="Groceries", tag="Velo"), answer(kind="unknown"),
+        answer(kind="transfers"), answer(category=""), answer(category=5), answer(tag=5), answer(compare="true"),
+        answer(compare=1), answer(compare=True), answer(**{"from": "2026-13"}), answer(**{"from": "2026-00"}),
+        answer(**{"from": "2026-11", "to": "2026-10"}), answer(**{"from": "2016-12", "to": "2026-11"}),
+        answer(**{"from": "2016-11", "to": "2026-11"}), answer(**{"from": "2026-12", "to": "2026-12"}),
+        answer(**{"from": "2026-11", "to": "2027-03"}), answer(**{"from": "1899-12"}), answer(**{"from": "1900-01",
+                                                                                              "to": "1900-01"}),
+        answer(**{"from": "0000-05", "to": "0000-05"}), answer(**{"from": "2026-11\n"}), answer(**{"from": "2026-11 "}),
+        answer(**{"from": "٢٠٢٦-١١"}), answer(**{"from": 202611}), answer(**{"from": None}),
+        json.dumps({"kind": "expense", "from": "2026-11", "to": "2026-11", "compare": False}),
+        json.dumps({"kind": "expense", "category": None, "tag": None}), "I can't answer that", "{not json}", "[]",
+        "Sure:\n```json\n" + answer(category="Groceries") + "\n```", answer() + " {}",
+    ]
+    parsed = []
+    with ai_session("asking") as db:
+        for text in answers:
+            found = spending_ask.parse(text, db, today)
+            case = {"answer": text, "query": None}
+            if found is not None:
+                case["query"] = {
+                    "kind": found.kind.name,
+                    "category": found.category.id if found.category else None,
+                    "tag": found.tag.id if found.tag else None,
+                    "first": found.first.isoformat(), "last": found.last.isoformat(), "compare": found.compare,
+                }
+            parsed.append(case)
+    previous = []
+    for first, last in [("2026-11-01", "2026-11-01"), ("2026-01-01", "2026-03-01"), ("2026-01-01", "2026-12-01"),
+                        ("2026-02-01", "2036-01-01"), ("1900-01-01", "1900-01-01")]:
+        found = spending_ask.previous(spending_ask.Query(
+            models.CategoryType.EXPENSE, None, None, date.fromisoformat(first), date.fromisoformat(last), True))
+        previous.append({"first": first, "last": last, "before": [d.isoformat() for d in found]})
+    return {
+        "categories": [list(c) for c in AI_CATEGORIES],
+        "tags": [list(t) for t in AI_TAGS],
+        "prompts": prompts,
+        "parse": parsed,
+        "previous": previous,
+    }
 
 
 def main(wanted):

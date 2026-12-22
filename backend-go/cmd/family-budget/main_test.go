@@ -430,6 +430,44 @@ func TestWhatNeverEndsDoesNotHoldTheStop(t *testing.T) {
 	}
 }
 
+// Poppler's tools are ended only once the requests have had their time: a PDF being read still gets its answer.
+func TestWhatStillRunsIsStoppedAfterTheRequests(t *testing.T) {
+	conn := opened(t, environment(t))
+	request, release := newBlocked(t)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stopped := make(chan struct{})
+	a := &app{
+		conn: conn, stop: func() { close(stopped) },
+		handler: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { request.wait() }),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	ended := make(chan error, 1)
+	go func() { ended <- a.serve(ctx, listener, 5*time.Second) }()
+	go func() {
+		if r, err := http.Get("http://" + listener.Addr().String()); err == nil {
+			r.Body.Close()
+		}
+	}()
+	within(t, "the request", request.entered)
+	cancel()
+	select {
+	case <-stopped:
+		t.Error("stopped while a request was running")
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
+	wantEnded(t, conn, ended)
+	select {
+	case <-stopped:
+	default:
+		t.Error("not stopped")
+	}
+}
+
 // The stop waits for Shutdown to finish, up to 8 seconds in all (Docker kills at 10).
 func TestTheStopIsGivenEightSeconds(t *testing.T) {
 	if stopWithin != 8*time.Second {

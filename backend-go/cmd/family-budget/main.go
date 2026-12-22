@@ -18,11 +18,14 @@ import (
 	"time"
 	_ "time/tzdata" // the family's time zone, also where the system has none
 
+	"github.com/frankandreas/family-hub/go/pictures"
+
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/api"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/attachments"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/config"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pdf"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/seed"
 )
 
@@ -63,6 +66,10 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	i18n.SetDefault(settings.DefaultLanguage)
+	// libvips, for the receipt pictures the AI gets
+	if err := pictures.Start(); err != nil {
+		return err
+	}
 	// Before the database is touched: a start that can't serve leaves it alone
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
@@ -99,6 +106,8 @@ func serve(ctx context.Context, args []string) error {
 	a := &app{
 		conn: conn, handler: api.New(api.Deps{DB: conn, Settings: settings, Hub: client}),
 		background: []<-chan struct{}{daily},
+		// Poppler's tools don't outlive the app
+		stop: pdf.Default.Stop,
 	}
 	return a.serve(ctx, listener, stopWithin)
 }
@@ -112,6 +121,8 @@ type app struct {
 	handler http.Handler
 	// background is closed by each work beside the requests when it has ended; the database waits for them
 	background []<-chan struct{}
+	// stop ends what still runs once the requests have had their time (nil: nothing)
+	stop func()
 }
 
 // every runs work once per interval until ctx ends; what it returns is closed once no run is left.
@@ -150,6 +161,9 @@ func (a *app) serve(ctx context.Context, listener net.Listener, grace time.Durat
 	if err := srv.Shutdown(stopping); err != nil {
 		slog.Warn("Requests were still running at the stop and are cut off", "error", err)
 		srv.Close()
+	}
+	if a.stop != nil {
+		a.stop()
 	}
 	// Only after the stop: when the server failed, ctx goes on, and closing the database ends the work
 	if ctx.Err() != nil {
