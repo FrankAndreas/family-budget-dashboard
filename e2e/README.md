@@ -5,7 +5,8 @@ End-to-end tests with [Playwright](https://playwright.dev): a real browser again
 Playwright starts them itself (`playwright.config.ts`):
 - the family hub's backend on port 8120 (logins), from its Docker image (`HUB_IMAGE`, default
   `ghcr.io/frankandreas/family-hub/backend:latest`; `docker pull` it for a newer hub), with a fresh database in `e2e/.tmp/hub/` and the Admin PIN 1111;
-- the backend on port 8100, with a fresh SQLite database in `e2e/.tmp/`, logging in through that hub;
+- the backend on port 8100, with a fresh SQLite database, logging in through that hub: the Python one (database in
+  `e2e/.tmp/`), or with `E2E_BACKEND=go` the Go one from a Docker image (below);
 - the frontend with Vite on port 3100, forwarding `/api` to the backend.
 
 A dev server on 8000/3000 and its data are never touched. Each test adds a parent of its own in the hub (with access
@@ -28,6 +29,22 @@ E2E_PYTHON=../.venv-e2e/bin/python npm test
 ```
 
 `E2E_PYTHON` is any Python 3.11+ with the backend's packages (default: `python3`).
+
+## Against the Go backend
+
+The same tests run against `backend-go/` while both backends exist (CI runs both). Build its image, from the
+repository root, and name it:
+
+```sh
+docker build -t family-budget-go-e2e backend-go
+cd e2e && E2E_BACKEND=go E2E_GO_IMAGE=family-budget-go-e2e E2E_PYTHON=../.venv-e2e/bin/python npm test
+```
+
+The image is started as on the NAS with another user than its own (1031:100), on the host network (Linux), with its
+data folder in memory, the same fake AI and no other settings of this machine. Python stays needed for the
+converters' test. The image isn't rebuilt by the tests: build it again after a change in `backend-go/`.
+
+## Options
 
 - `npx playwright test wishes`: one file.
 - `npx playwright test --headed`: watch the browser.

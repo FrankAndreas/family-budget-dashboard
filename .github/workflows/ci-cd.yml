@@ -107,6 +107,10 @@ jobs:
             -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
             family-budget-go-dev sh -c 'unformatted=$(gofmt -l .) && { [ -z "$unformatted" ] || { echo "gofmt: $unformatted"; false; }; } && go vet ./... && go test -race ./...'
 
+      # Each Python test has its Go test, or a line in backend-go/parity-exceptions.txt saying why not
+      - name: Every Python test has a Go test
+        run: scripts/test-parity.sh
+
       # The generated query code is committed: it must be what sqlc (the version the dev image pins) makes of the
       # queries now. Untracked files count as a difference too
       - name: Check the generated queries
@@ -202,10 +206,15 @@ jobs:
           retention-days: 7
 
   # Browser tests: Playwright starts the backend (fresh SQLite database), the frontend and the family hub the logins
-  # come from (its published image) itself (e2e/)
+  # come from (its published image) itself (e2e/). The same tests run against the Python and the Go backend, each in a
+  # job of its own; the Go one builds its image here, since pull requests publish none
   e2e-test:
-    name: Browser Tests
+    name: Browser Tests${{ matrix.backend == 'go' && ' (go)' || '' }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [python, go]
 
     steps:
       - name: Checkout code
@@ -244,6 +253,23 @@ jobs:
           cd ../e2e && npm ci
           npx playwright install --only-shell chromium
 
+      - name: Set up Docker Buildx
+        if: matrix.backend == 'go'
+        uses: docker/setup-buildx-action@v4
+
+      # The layers of the published amd64 image (`build`) where they are cached, and this job's own
+      - name: Build the Go backend's image
+        if: matrix.backend == 'go'
+        uses: docker/build-push-action@v7
+        with:
+          context: backend-go
+          tags: family-budget-go-e2e
+          load: true
+          cache-from: |
+            type=gha,scope=go-e2e
+            type=gha,scope=backend-go-amd64
+          cache-to: type=gha,mode=max,scope=go-e2e
+
       - name: Pull the hub's image
         run: docker pull "${HUB_IMAGE:-ghcr.io/frankandreas/family-hub/backend:latest}"
 
@@ -251,12 +277,15 @@ jobs:
         run: |
           cd e2e
           E2E_PYTHON=python npm test
+        env:
+          E2E_BACKEND: ${{ matrix.backend }}
+          E2E_GO_IMAGE: family-budget-go-e2e
 
       - name: Upload test report
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.backend }}
           path: |
             e2e/playwright-report
             e2e/test-results
@@ -428,13 +457,20 @@ jobs:
           subject-digest: ${{ steps.manifest.outputs.digest }}
           push-to-registry: true
 
-  # Integration Tests
+  # Integration Tests: each backend's published image in turn, so no image gets `latest` before both passed
   integration-test:
-    name: Integration Tests
+    name: Integration Tests${{ matrix.backend == 'go' && ' (go)' || '' }}
     runs-on: ubuntu-latest
     needs: [publish, backend-test, backend-go-test, backend-go-arm-test, frontend-test, e2e-test, worker-test]
     if: github.event_name != 'pull_request'
-    
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [python, go]
+    env:
+      # The Python image is `backend`, the Go one `backend-go`
+      BACKEND_IMAGE: frankandreas/family-budget-dashboard/${{ matrix.backend == 'go' && 'backend-go' || 'backend' }}
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -458,7 +494,7 @@ jobs:
           mkdir -p data && sudo chown 1031:100 data
           docker run -d --name backend --network budget --user 1031:100 -v "$PWD/data:/app/data" \
             -e HUB_URL=http://hub:8000 -e HUB_PUBLIC_URL=http://localhost:8086 \
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_BACKEND }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE }}:${{ github.sha }}
           docker run -d --name frontend --network budget -p 8080:8080 \
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_FRONTEND }}:${{ github.sha }}
 
