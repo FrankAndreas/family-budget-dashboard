@@ -40,6 +40,14 @@ func SetDefault(value string) {
 	fallback.Store(&lang)
 }
 
+// Default is default_language(): DEFAULT_LANGUAGE, whatever the person at hand speaks.
+func Default() Lang {
+	if lang := fallback.Load(); lang != nil {
+		return *lang
+	}
+	return DE
+}
+
 type key struct{}
 
 // With is ctx in this language; "" or another value: the default.
@@ -51,10 +59,7 @@ func Of(ctx context.Context) Lang {
 	if lang, ok := supported(string(set)); ok {
 		return lang
 	}
-	if lang := fallback.Load(); lang != nil {
-		return *lang
-	}
-	return DE
+	return Default()
 }
 
 // FromHeader is the supported language the browser prefers most in an Accept-Language header

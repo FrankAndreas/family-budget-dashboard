@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -84,6 +85,18 @@ func validateSplit(ctx context.Context, tx *q.Queries, split SplitIn, except str
 	return err
 }
 
+// samePercents is == of two Python dicts of shares: the order doesn't count.
+func samePercents(a, b finance.Shares) bool {
+	percents := map[string]int{}
+	for _, share := range a {
+		percents[share.UserID] = share.Percent
+	}
+	return len(a) == len(b) && !slices.ContainsFunc(b, func(share finance.Share) bool {
+		percent, ok := percents[share.UserID]
+		return !ok || percent != share.Percent
+	})
+}
+
 type splitBody struct{ Body Split }
 
 // parentsOnly is an operation behind the login that only parents use (require_parent).
@@ -147,7 +160,10 @@ func (s *server) updateSplit(ctx context.Context, in *struct {
 			return err
 		}
 		split.Name = nullString{String: string(in.Body.Name), Valid: true}
-		split.Shares = finance.StoredShares{V: in.Body.Shares.Shares}
+		// SQLAlchemy compares the dicts: the same percentages in another order are no change
+		if !samePercents(split.Shares.V, in.Body.Shares.Shares) {
+			split.Shares = finance.StoredShares{V: in.Body.Shares.Shares}
+		}
 		out.Body = splitOf(split)
 		return tx.UpdateSplit(ctx, q.UpdateSplitParams{Name: split.Name, Shares: split.Shares, ID: split.ID})
 	})
