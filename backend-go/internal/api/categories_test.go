@@ -577,3 +577,31 @@ func TestNewCategoriesInBothLanguages(t *testing.T) {
 	contains(t, categoryNames(w, apitest.Headers{"Accept-Language": "de"}), "Sport", "Kommunikation")
 	contains(t, categoryNames(w), "Sport", "Communication")
 }
+
+// tests/test_categories.py::TestApi::test_delete
+func TestDelete(t *testing.T) {
+	w := apitest.New(t)
+	mum := w.Register("mum", "PARENT").Headers
+	createCategory(w, mum, "Car leasing", "EXPENSE", nil).Want(200)
+	w.Client(mum).Delete(base + "/categories/" + w.CategoryID("Car leasing")).Want(200)
+	account := w.CreateAccount(mum, "Bank")
+	clothing := w.CategoryID("Clothing")
+	for range 2 {
+		w.AddTransaction(mum, account, clothing, 5, nil).Want(200)
+	}
+	addBudget(w, mum, M{"category_id": clothing, "limit": 50}).Want(200)
+	wantDetail(t, w.Client(mum).Delete(base+"/categories/"+clothing), 409, "Used by 2 transactions and 1 budget")
+}
+
+// tests/test_system_category_names.py
+func TestReportShowsTheGermanName(t *testing.T) {
+	w := apitest.New(t)
+	mum := german(w, "mum")
+	account := w.CreateAccount(mum, "Bank")
+	unsorted := categoriesBy(w, "system_key", mum)["UNSORTED"]["id"].(string)
+	w.AddTransaction(mum, account, unsorted, 10, nil).Want(200)
+	report := string(w.Client(mum).Get(summaryPath).Want(200).Body)
+	if !strings.Contains(report, "Unsortiert") || strings.Contains(report, "Unsorted") {
+		t.Error(report)
+	}
+}

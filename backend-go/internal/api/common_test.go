@@ -4,8 +4,10 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/apitest"
@@ -270,5 +272,38 @@ func TestSettlingLeavesNothing(t *testing.T) {
 			}).Want(200)
 		}
 		balances(c.After)
+	}
+}
+
+// test_performance.py
+func TestCommonTabGetsTheNewestSharedExpenses(t *testing.T) {
+	w := apitest.New(t)
+	mum := w.Register("mum", "PARENT").Headers
+	w.Register("dad", "PARENT")
+	ids := []string{w.UserID(mum, "mum"), w.UserID(mum, "dad"), w.UserID(mum, "Admin")}
+	split := w.CreateSplit(mum, "Halb", map[string]int{ids[0]: 50, ids[1]: 50, ids[2]: 0}).Want(200).JSON()["id"].(string)
+	account := w.CreateAccount(mum, "Mum bank")
+	for day := 1; day <= 5; day++ {
+		w.Client(mum).Post(base+"/transactions", M{
+			"account_id": account, "category_id": w.CategoryID("Groceries"), "amount": 10 * day,
+			"description": fmt.Sprintf("Einkauf %d", day), "split_id": split,
+			"date": fmt.Sprintf("2026-10-0%dT12:00:00Z", day),
+		}).Want(200)
+	}
+	var newest []string
+	for _, e := range w.Client(mum).Get(base + "/common/expenses?limit=2").Want(200).List() {
+		newest = append(newest, e["description"].(string))
+	}
+	if !slices.Equal(newest, []string{"Einkauf 5", "Einkauf 4"}) {
+		t.Errorf("%v", newest)
+	}
+	if got := w.Client(mum).Get(base + "/common/expenses").Want(200).List(); len(got) != 5 {
+		t.Errorf("%d expenses, want 5", len(got))
+	}
+	// The balance still counts every one of them
+	for _, b := range w.Client(mum).Get(base + "/common/balance").Want(200).List() {
+		if b["user_id"] == ids[1] && b["amount"] != -75.0 {
+			t.Errorf("balance %v, want -75", b["amount"])
+		}
 	}
 }

@@ -123,3 +123,32 @@ func TestUndecidedItemsAreListed(t *testing.T) {
 		t.Error("gone")
 	}
 }
+
+func TestRemovedNotListed(t *testing.T) {
+	w := apitest.New(t)
+	mum, dad := w.Register("mum", "PARENT").Headers, w.Register("dad", "PARENT").Headers
+	dadAccount := w.CreateAccount(dad, "Dad bank")
+	share(w, dad, w.UserID(mum, "mum"), "VIEW").Want(200)
+	ids := func() []string { return idsOf(accountList(w, mum)) }
+	if !slices.Contains(ids(), dadAccount) {
+		t.Error("the shared account is not listed")
+	}
+	w.RemoveFromHub("dad")
+	listed := w.Client(mum).Get(base + "/users").Want(200).List()
+	for _, u := range listed {
+		if u["username"] == "dad" {
+			t.Errorf("%v", listed)
+		}
+	}
+	if got := w.Client(mum).Get(base + "/shares").Want(200).List(); len(got) != 0 {
+		t.Errorf("%v", got)
+	}
+	// Their money is hidden too: accounts and the export
+	if slices.Contains(ids(), dadAccount) {
+		t.Error("a removed person's account is listed")
+	}
+	members := exported(w, mum).column("members.csv", "name")
+	if slices.Contains(members, "dad") || !slices.Contains(members, "mum") {
+		t.Errorf("%v", members)
+	}
+}

@@ -29,6 +29,8 @@ type Deps struct {
 	// Hub is the hub's client (nil: NewHubClient), Auth the logins (nil: auth.New with it); a test gives its own.
 	Hub  *hub.Client
 	Auth *auth.Auth
+	// InventoryTransport carries the calls to the household inventory (nil: the default); a test gives its own.
+	InventoryTransport http.RoundTripper
 	// Now is the clock of the budget's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }
@@ -152,6 +154,11 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	s.plannedCostRoutes()
 	s.commonRoutes()
 	s.childCostRoutes()
+	s.reportRoutes()
+	s.budgetRoutes()
+	s.wishRoutes()
+	s.exportRoutes()
+	s.inventoryRoutes()
 	// Objects that may be null, which Huma's nullable tag can't say of a reference
 	for name, field := range map[string]string{"Transaction": "state", "Asset": "purchase", "AssetDetail": "purchase"} {
 		properties := s.api.OpenAPI().Components.Schemas.Map()[name].Properties
