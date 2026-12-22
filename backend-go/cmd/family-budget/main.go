@@ -19,6 +19,7 @@ import (
 	_ "time/tzdata" // the family's time zone, also where the system has none
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/api"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/attachments"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/config"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
@@ -80,9 +81,25 @@ func serve(ctx context.Context, args []string) error {
 	if err := seed.NewDatabase(ctx, conn, i18n.Default()); err != nil {
 		return fmt.Errorf("seeding the database: %w", err)
 	}
+	// Receipts read but never booked are removed after a day (issue #56): now, then every day
+	files := attachments.Service{DB: conn, Files: attachments.Files{Dir: settings.AttachmentsDir}}
+	if _, err := files.Sweep(ctx, time.Now()); err != nil {
+		return fmt.Errorf("sweeping the receipt files: %w", err)
+	}
 	client := api.NewHubClient()
 	settings.LogSummary(client)
-	a := &app{conn: conn, handler: api.New(api.Deps{DB: conn, Settings: settings, Hub: client})}
+	// The daily work ends with the context, and so when serve fails
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	daily := every(ctx, 24*time.Hour, func(ctx context.Context) {
+		if _, err := files.Sweep(ctx, time.Now()); err != nil {
+			slog.Error("Sweeping the receipt files failed", "error", err)
+		}
+	})
+	a := &app{
+		conn: conn, handler: api.New(api.Deps{DB: conn, Settings: settings, Hub: client}),
+		background: []<-chan struct{}{daily},
+	}
 	return a.serve(ctx, listener, stopWithin)
 }
 
@@ -93,10 +110,31 @@ const stopWithin = 8 * time.Second
 type app struct {
 	conn    *sql.DB
 	handler http.Handler
+	// background is closed by each work beside the requests when it has ended; the database waits for them
+	background []<-chan struct{}
+}
+
+// every runs work once per interval until ctx ends; what it returns is closed once no run is left.
+func every(ctx context.Context, interval time.Duration, work func(context.Context)) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				work(ctx)
+			}
+		}
+	}()
+	return done
 }
 
 // serve answers the listener's requests until ctx ends. Then it takes no more and lets those running finish, up to
-// grace, and closes the database last.
+// grace, waits for the work beside them, and closes the database last.
 func (a *app) serve(ctx context.Context, listener net.Listener, grace time.Duration) error {
 	srv := &http.Server{Handler: a.handler, ReadHeaderTimeout: 10 * time.Second}
 	served := make(chan error, 1)
@@ -112,6 +150,16 @@ func (a *app) serve(ctx context.Context, listener net.Listener, grace time.Durat
 	if err := srv.Shutdown(stopping); err != nil {
 		slog.Warn("Requests were still running at the stop and are cut off", "error", err)
 		srv.Close()
+	}
+	// Only after the stop: when the server failed, ctx goes on, and closing the database ends the work
+	if ctx.Err() != nil {
+		for _, ended := range a.background {
+			select {
+			case <-ended:
+			case <-stopping.Done():
+				slog.Warn("Work beside the requests was still running at the stop")
+			}
+		}
 	}
 	if errors.Is(failed, http.ErrServerClosed) {
 		failed = nil

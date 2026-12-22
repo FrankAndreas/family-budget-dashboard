@@ -464,3 +464,95 @@ func TestStartSeedsANewDatabase(t *testing.T) {
 		})
 	}
 }
+
+// As main.py: the receipt files' sweep runs at the start.
+func TestStartSweepsTheAttachments(t *testing.T) {
+	url := environment(t)
+	captureLog(t)
+	startedAndStopped(t)
+	conn := opened(t, url)
+	if _, err := conn.Exec(`INSERT INTO attachments (id, filename, content_type, size, sha256, created_at) VALUES
+		('old', 'x', 'image/png', 1, 'x', '2020-01-01 00:00:00.000000')`); err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	folder := filepath.Join(filepath.Dir(strings.TrimPrefix(url, "sqlite:///")), "attachments")
+	if err := os.MkdirAll(filepath.Join(folder, "inbox"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	long := time.Now().Add(-48 * time.Hour)
+	for _, name := range []string{"old", "orphan", "inbox/waiting"} {
+		path := filepath.Join(folder, name)
+		if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, long, long); err != nil {
+			t.Fatal(err)
+		}
+	}
+	startedAndStopped(t)
+	var rows int
+	if err := opened(t, url).QueryRow("SELECT count(*) FROM attachments").Scan(&rows); err != nil || rows != 0 {
+		t.Error(rows, err)
+	}
+	for name, gone := range map[string]bool{"old": true, "orphan": true, "inbox/waiting": false} {
+		if _, err := os.Stat(filepath.Join(folder, name)); os.IsNotExist(err) != gone {
+			t.Error(name, err)
+		}
+	}
+}
+
+// The sweep runs again and again until serve ends, and serve waits for a run before it closes the database.
+func TestTheSweepRunsUntilTheStop(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	runs, running, release := make(chan struct{}, 100), make(chan struct{}), make(chan struct{})
+	count := 0
+	done := every(ctx, time.Millisecond, func(context.Context) {
+		count++
+		if count == 3 {
+			close(running)
+			<-release
+		}
+		select {
+		case runs <- struct{}{}:
+		default:
+		}
+	})
+	within(t, "the first run", runs)
+	within(t, "the third run", running)
+	stop()
+	select {
+	case <-done:
+		t.Error("ended during a run")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release)
+	within(t, "the end", done)
+}
+
+func TestTheStopWaitsForTheSweep(t *testing.T) {
+	conn := opened(t, environment(t))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	swept := make(chan struct{})
+	a := &app{conn: conn, handler: http.NotFoundHandler(), background: []<-chan struct{}{swept}}
+	ended := make(chan error, 1)
+	go func() { ended <- a.serve(ctx, listener, 5*time.Second) }()
+	stop()
+	select {
+	case <-ended:
+		t.Fatal("closed during a sweep")
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := conn.Ping(); err != nil {
+		t.Error(err)
+	}
+	close(swept)
+	if err := within(t, "the end", ended); err != nil {
+		t.Error(err)
+	}
+}

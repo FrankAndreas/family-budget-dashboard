@@ -1,0 +1,26 @@
+{
+  "cases": [
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9ImEucGRmIg==", "name": "file", "filename": "a.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIg==", "name": "file", "filename": null},
+    {"header": "Zm9ybS1kYXRh", "name": null, "filename": null},
+    {"header": "Zm9ybS1kYXRhOw==", "name": null, "filename": null},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPWZpbGU7IGZpbGVuYW1lPWEgYi5wZGY=", "name": "file", "filename": "a b.pdf"},
+    {"header": "Rk9STS1EQVRBOyBOQU1FPSJmaWxlIjsgRmlsZU5hbWU9IkEucGRmIg==", "name": "file", "filename": "A.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBmaWxlbmFtZT0iYTtiLnBkZiI7IG5hbWU9ImZpbGUi", "name": "file", "filename": "a;b.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9ImFcImIucGRmIg==", "name": "file", "filename": "a\"b.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9ImFcXGIucGRmIg==", "name": "file", "filename": "a\\b.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9IiI=", "name": "file", "filename": ""},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWUqPXV0Zi04JydhLnBkZg==", "name": "file", "filename": null},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9IiUyMi5wZGYi", "name": "file", "filename": "%22.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9IkM6XHRcei5wZGYi", "name": "file", "filename": "z.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9IlxcaFxzXHoucGRmIg==", "name": "file", "filename": "\\h\\s\\z.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9IlrDvHJpY2gucGRmIg==", "name": "file", "filename": "Z\u00fcrich.pdf"},
+    {"header": "Zm9ybS1kYXRhIDsgbmFtZSA9ICJmaWxlIiA7IGZpbGVuYW1lID0gImEucGRmIiA=", "name": "file", "filename": "a.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJhIjsgbmFtZT0iZmlsZSI=", "name": "file", "filename": null},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9ImEucGRm", "name": "file", "filename": "\"a.pdf"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjs7IGZpbGVuYW1lPXg=", "name": "file", "filename": "x"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9ImEiIGIiOyB4PTE=", "name": "file", "filename": "\"a\" b\"; x=1"},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lOyBmaWxlbmFtZQ==", "name": "", "filename": ""},
+    {"header": "Zm9ybS1kYXRhOyBuYW1lPSJmaWxlIjsgZmlsZW5hbWU9IuQucGRmIg==", "name": "file", "filename": "\u00e4.pdf"}
+  ]
+}
