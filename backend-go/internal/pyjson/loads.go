@@ -476,3 +476,24 @@ func compact(out *strings.Builder, value any) {
 		out.WriteByte('}')
 	}
 }
+
+// Truthy is bool() of a JSON value.
+func Truthy(value any) bool {
+	switch v := value.(type) {
+	case nil:
+		return false
+	case bool:
+		return v
+	case *big.Int:
+		return v.Sign() != 0
+	case float64:
+		return v != 0
+	case string:
+		return v != ""
+	case []any:
+		return len(v) > 0
+	case *Object:
+		return len(v.Keys) > 0
+	}
+	return true
+}

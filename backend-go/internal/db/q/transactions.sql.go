@@ -357,6 +357,36 @@ func (q *Queries) InsertBankRow(ctx context.Context, arg InsertBankRowParams) er
 	return err
 }
 
+const insertImportedReceipt = `-- name: InsertImportedReceipt :exec
+INSERT INTO transactions (id, account_id, category_id, amount, date, description, reference, receipt_expected,
+                          difference_accepted, asset_purchase)
+VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0)
+`
+
+type InsertImportedReceiptParams struct {
+	ID          string
+	AccountID   sql.NullString
+	CategoryID  sql.NullString
+	Amount      sql.NullInt64
+	Date        stored.NullTime
+	Description sql.NullString
+	Reference   sql.NullString
+}
+
+// A new booking of a receipt import, as Python's ORM writes it: no split_shares, not even the text null.
+func (q *Queries) InsertImportedReceipt(ctx context.Context, arg InsertImportedReceiptParams) error {
+	_, err := q.db.ExecContext(ctx, insertImportedReceipt,
+		arg.ID,
+		arg.AccountID,
+		arg.CategoryID,
+		arg.Amount,
+		arg.Date,
+		arg.Description,
+		arg.Reference,
+	)
+	return err
+}
+
 const insertItem = `-- name: InsertItem :exec
 INSERT INTO transaction_items (id, transaction_id, position, name, amount, category_id, person_id)
 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -518,6 +548,34 @@ func (q *Queries) ItemsOfTransactions(ctx context.Context, ids []string) ([]Tran
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const migrosReferences = `-- name: MigrosReferences :many
+SELECT reference FROM transactions WHERE reference LIKE 'migros:%'
+`
+
+// The keys of the receipts an import or the converter booked (migros_import.already_imported).
+func (q *Queries) MigrosReferences(ctx context.Context) ([]sql.NullString, error) {
+	rows, err := q.db.QueryContext(ctx, migrosReferences)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []sql.NullString
+	for rows.Next() {
+		var reference sql.NullString
+		if err := rows.Scan(&reference); err != nil {
+			return nil, err
+		}
+		items = append(items, reference)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

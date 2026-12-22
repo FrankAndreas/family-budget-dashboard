@@ -1,8 +1,7 @@
 package api_test
 
 // tests/test_attachments.py (issue #56): photos, PDFs and e-mails, stored under an id, served only to people who may see
-// the booking. The bookings are rows put into the database: their routes come later, and so do the tests whose
-// assertions need them (pending-tests.txt).
+// the booking. The bookings are rows put into the database.
 
 import (
 	"bytes"

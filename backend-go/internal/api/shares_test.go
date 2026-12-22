@@ -1,7 +1,6 @@
 package api_test
 
-// tests/test_shares.py: parents' (and allowance children's) finances are private unless shared with a parent. The tests
-// that need budgets or bookings wait in pending-tests.txt.
+// tests/test_shares.py: parents' (and allowance children's) finances are private unless shared with a parent.
 
 import (
 	"reflect"

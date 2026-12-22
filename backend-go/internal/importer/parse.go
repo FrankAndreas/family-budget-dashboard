@@ -8,7 +8,6 @@ package importer
 import (
 	"context"
 	"errors"
-	"math/big"
 	"net/http"
 	"slices"
 	"strconv"
@@ -119,27 +118,6 @@ func str(value any) string {
 		return s
 	}
 	return pyjson.Repr(value)
-}
-
-// truthy is bool() of a JSON value.
-func truthy(value any) bool {
-	switch v := value.(type) {
-	case nil:
-		return false
-	case bool:
-		return v
-	case *big.Int:
-		return v.Sign() != 0
-	case float64:
-		return v != 0
-	case string:
-		return v != ""
-	case []any:
-		return len(v) > 0
-	case *pyjson.Object:
-		return len(v.Keys) > 0
-	}
-	return true
 }
 
 // Parse is parse_file: the file's rows, and whether it is a bank account's export. It needs no database.

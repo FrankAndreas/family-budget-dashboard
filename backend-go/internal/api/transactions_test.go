@@ -413,8 +413,6 @@ func TestSharingABooking(t *testing.T) {
 	}
 }
 
-// The lines that waited in pending-tests.txt.
-
 func TestCategoryInUseCountsInGerman(t *testing.T) {
 	w := apitest.New(t)
 	mum := w.Register("mum", "PARENT").Headers

@@ -263,18 +263,7 @@ func bookedDay(value string) *stored.Date {
 // isoformat is datetime.combine(day, time, tzinfo=Europe/Zurich).isoformat().
 func isoformat(w When) string {
 	wall := time.Date(w.Year, time.Month(w.Month), w.Day, w.Hour, w.Minute, 0, 0, time.UTC)
-	zurich := swisstime.Zone()
-	offsetAt := func(t time.Time) int {
-		_, offset := t.In(zurich).Zone()
-		return offset
-	}
-	// fold=0: of a time that comes twice the first; of one that is skipped the offset before
-	before, after := offsetAt(wall.Add(-24*time.Hour)), offsetAt(wall.Add(24*time.Hour))
-	offset := before
-	if offsetAt(wall.Add(-time.Duration(before)*time.Second)) != before &&
-		offsetAt(wall.Add(-time.Duration(after)*time.Second)) == after {
-		offset = after
-	}
+	offset := swisstime.Offset(wall)
 	sign, seconds := "+", offset
 	if offset < 0 {
 		sign, seconds = "-", -offset

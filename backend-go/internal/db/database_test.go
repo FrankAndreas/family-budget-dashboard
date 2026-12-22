@@ -1,6 +1,6 @@
 package db_test
 
-// tests/test_database.py, as far as it needs no route: the rest is in pending-tests.txt and parity-exceptions.txt.
+// tests/test_database.py, as far as it needs no route: the rest is in parity-exceptions.txt.
 
 import (
 	"errors"

@@ -1,7 +1,6 @@
 package api_test
 
-// tests/test_article_suggestions.py: bookings only propose rules; parents add or ignore them. The tests that book wait in
-// pending-tests.txt. Invented data.
+// tests/test_article_suggestions.py: bookings only propose rules; parents add or ignore them. Invented data.
 
 import (
 	"net/http"

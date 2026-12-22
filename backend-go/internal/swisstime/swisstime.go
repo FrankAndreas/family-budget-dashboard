@@ -41,3 +41,18 @@ func MonthStart(d stored.Date, back int) stored.Date {
 	// time.Date carries a month outside the year into the years
 	return date(d.Year(), d.Month()-time.Month(back), 1)
 }
+
+// Offset is the offset from UTC, in seconds, of a Swiss wall time (given as if it were UTC), as Python's zoneinfo reads
+// one with fold=0: of a time that comes twice the first; of one that is skipped the offset before the change.
+func Offset(wall time.Time) int {
+	offsetAt := func(t time.Time) int {
+		_, offset := t.In(zurich).Zone()
+		return offset
+	}
+	before, after := offsetAt(wall.Add(-24*time.Hour)), offsetAt(wall.Add(24*time.Hour))
+	if offsetAt(wall.Add(-time.Duration(before)*time.Second)) != before &&
+		offsetAt(wall.Add(-time.Duration(after)*time.Second)) == after {
+		return after
+	}
+	return before
+}

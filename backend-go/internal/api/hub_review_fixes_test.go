@@ -1,7 +1,6 @@
 package api_test
 
-// tests/test_hub_review_fixes.py: fixes from the security review of the family-hub login. The test that needs accounts
-// waits in pending-tests.txt.
+// tests/test_hub_review_fixes.py: fixes from the security review of the family-hub login.
 
 import (
 	"context"
