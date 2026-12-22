@@ -521,6 +521,8 @@ func decodeCharset(b []byte, charset string) (string, error) {
 	}
 	var e encoding.Encoding
 	switch name {
+	case "latin9":
+		e = charmap.ISO8859_15
 	case "cp850", "850", "ibm850":
 		e = charmap.CodePage850
 	case "cp437", "437", "ibm437":

@@ -105,6 +105,12 @@ func odd(value string) bool {
 	})
 }
 
+// crosses says that a quoted text from open to its closing quote at end holds the start of an encoded word that ends
+// behind that quote: Python reads the word on across it.
+func crosses(found [][]int, open, end int) bool {
+	return slices.ContainsFunc(found, func(at []int) bool { return at[0] > open && at[0] < end && at[1] > end })
+}
+
 // risky says that an encoded word holds a sign: standing alone, Python might read an address, or the end of one, out of
 // it.
 func risky(word string) bool {
@@ -115,6 +121,7 @@ func risky(word string) bool {
 // tokens cuts an address header; false for one that can't be read (an open quote or comment, a control character).
 func tokens(value string) (out []token, ok bool) {
 	blank := false
+	found := anyWord.FindAllStringIndex(value, -1)
 	for i := 0; i < len(value); {
 		c := value[i]
 		switch {
@@ -152,7 +159,7 @@ func tokens(value string) (out []token, ok bool) {
 					end++
 				}
 			}
-			if end >= len(value) {
+			if end >= len(value) || crosses(found, i, end) {
 				return nil, false
 			}
 			text := value[i+1 : end]
@@ -163,7 +170,9 @@ func tokens(value string) (out []token, ok bool) {
 			i++
 		default:
 			if word := encodedWord.FindString(value[i:min(len(value), i+maxWord)]); word != "" {
-				out = append(out, token{risky: risky(word), blank: blank})
+				// An empty word alone beside a comma: Python reads nobody
+				text, _ := mail.Word(word)
+				out = append(out, token{risky: text == "" || risky(word), blank: blank})
 				i += len(word)
 				break
 			}

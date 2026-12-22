@@ -84,16 +84,24 @@ type Photo struct {
 	Duplicate bool
 }
 
+func hasDraft(photo q.InboxPhoto) bool { return photo.Draft.Valid && photo.Draft.String != "null" }
+
+// checkDraft says in the log that the photo's draft can't be read; without the error, which would quote what was read
+// off the receipt.
+func checkDraft(photo q.InboxPhoto) {
+	if hasDraft(photo) && draftOf(photo) == nil {
+		slog.Warn("A photo's draft can't be read", "photo", photo.ID)
+	}
+}
+
 // draftOf is the photo's draft, nil for none. One that can't be read is none: Python stores NaN and Infinity when the
 // AI answers them, which is no JSON, and one such photo must not take the others with it.
 func draftOf(photo q.InboxPhoto) *draft.Draft {
-	if !photo.Draft.Valid || photo.Draft.String == "null" {
+	if !hasDraft(photo) {
 		return nil
 	}
 	d := &draft.Draft{}
 	if err := json.Unmarshal([]byte(photo.Draft.String), d); err != nil {
-		// Without the error: it quotes what was read off the receipt
-		slog.Warn("A photo's draft can't be read", "photo", photo.ID)
 		return nil
 	}
 	return d
@@ -201,6 +209,9 @@ func (s *Reader) List(ctx context.Context, me *auth.User) (out []Photo, err erro
 		if err != nil {
 			return err
 		}
+		for _, photo := range photos {
+			checkDraft(photo)
+		}
 		duplicates := likelyDuplicates(photos)
 		for _, photo := range photos {
 			if photo.BookedAt.Valid {
@@ -306,6 +317,7 @@ func (s *Reader) Open(ctx context.Context, me *auth.User, id string) (Opened, er
 		if err != nil {
 			return err
 		}
+		checkDraft(now)
 		out.Draft = draftOf(now)
 		return articlerules.ApplyToDraft(ctx, tx, out.Draft)
 	})

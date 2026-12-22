@@ -9,6 +9,7 @@ import (
 	"errors"
 	"image"
 	"image/jpeg"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -713,6 +714,15 @@ func TestAnUnreadableDraftDoesNotBreakTheList(t *testing.T) {
 		if got := opened(w, mum, broken); got["draft"] != nil {
 			t.Errorf("%v", got)
 		}
+	}
+	// The list reads a draft twice (duplicates, then the row), and says once that it can't
+	var log bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	defer slog.SetDefault(before)
+	photos(w, mum)
+	if n := strings.Count(log.String(), "draft can't be read"); n != 1 {
+		t.Errorf("logged %d times: %s", n, log.String())
 	}
 	// Also when it was booked long ago: the list reads it to find duplicates
 	w.Exec("UPDATE inbox_photos SET booked_at = taken_at WHERE id = ?", broken)
