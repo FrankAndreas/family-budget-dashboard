@@ -25,6 +25,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/stored"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/importrules"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/money"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pyjson"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pytext"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/reconcile"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/seed"
@@ -368,7 +369,7 @@ func (s Service) remember(ctx context.Context, tx *q.Queries, rows []*Row, chang
 	}
 	for _, row := range rows {
 		change, changed := changes[strconv.Itoa(row.Line)]
-		if !changed || !truthy(change.Remember) {
+		if !changed || !pyjson.Truthy(change.Remember) {
 			continue
 		}
 		// A skipped line's text was never checked

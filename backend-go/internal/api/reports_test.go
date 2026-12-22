@@ -1,8 +1,7 @@
 package api_test
 
 // tests/test_reports.py, test_item_reports.py, test_functional_review.py and the Analytics tests of test_asset_tags.py:
-// budgets and analytics calculated on the server, in Swiss time. The functional review's tests of the import wait in
-// pending-tests.txt.
+// budgets and analytics calculated on the server, in Swiss time.
 
 import (
 	"reflect"

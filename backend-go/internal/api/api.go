@@ -165,6 +165,7 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	s.articleRuleRoutes()
 	s.importRoutes()
 	s.importRuleRoutes()
+	s.migrosRoutes()
 	s.attachmentRoutes()
 	s.transactionRoutes()
 	s.bankRowRoutes()

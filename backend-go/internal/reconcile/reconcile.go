@@ -327,12 +327,8 @@ func Candidates(bookings []q.Transaction, day stored.Date, lineAmount float64, e
 	return best(found)
 }
 
-// PaymentsForReceipt are the bank bookings a receipt could go onto: expenses on the account with a bank row and no
-// items, the amount within Tolerance, paid from 3 days before the receipt to 30 days after it. Exact amounts first, then
-// the nearest date.
-func PaymentsForReceipt(
-	ctx context.Context, tx *q.Queries, account q.Account, day time.Time, total float64,
-) ([]q.Transaction, error) {
+// Payable are the account's bookings a receipt could go onto at all: expenses with a bank row and no items.
+func Payable(ctx context.Context, tx *q.Queries, account q.Account) ([]Annotated, error) {
 	bookings, err := tx.TransactionsWithBankRow(ctx, sql.NullString{String: account.ID, Valid: true})
 	if err != nil {
 		return nil, err
@@ -355,18 +351,52 @@ func PaymentsForReceipt(
 			itemized[item.TransactionID] = true
 		}
 	}
-	found := []ranked{}
-	for _, t := range loaded {
+	return slices.DeleteFunc(loaded, func(t Annotated) bool { return itemized[t.ID] || amount(t.Amount) >= 0 }), nil
+}
+
+// Payment is a booking that may have paid a receipt, and how well: whether the amount differs, and the days between.
+type Payment struct {
+	q.Transaction
+	Inexact, Days int
+}
+
+// Compare puts the better payment first: the exact amount, then the nearest day.
+func (p Payment) Compare(other Payment) int {
+	return cmp.Or(cmp.Compare(p.Inexact, other.Inexact), cmp.Compare(p.Days, other.Days))
+}
+
+// PaymentsAmong are those of payable (Payable's) that may have paid a receipt: the amount within Tolerance, paid from 3
+// days before the receipt to 30 days after it. Exact amounts first, then the nearest date.
+func PaymentsAmong(payable []Annotated, day time.Time, total float64) []Payment {
+	found := []Payment{}
+	for _, t := range payable {
 		value := amount(t.Amount)
 		// Not ">": a total that is no number fits every amount, as in Python
-		if itemized[t.ID] || value >= 0 || math.Abs(-value-total) > Tolerance {
+		if math.Abs(-value-total) > Tolerance {
 			continue
 		}
 		// The lines come by day: the first is the earliest
 		distance := days(stored.Date{Time: day}, t.BankRows[0].BookedOn)
 		if distance >= -3 && distance <= 30 {
-			found = append(found, ranked{t.Transaction, inexact(-value, total), abs(distance)})
+			found = append(found, Payment{t.Transaction, inexact(-value, total), abs(distance)})
 		}
 	}
-	return best(found), nil
+	slices.SortStableFunc(found, Payment.Compare)
+	return found
+}
+
+// PaymentsForReceipt are the bank bookings a receipt could go onto: PaymentsAmong the account's Payable.
+func PaymentsForReceipt(
+	ctx context.Context, tx *q.Queries, account q.Account, day time.Time, total float64,
+) ([]q.Transaction, error) {
+	payable, err := Payable(ctx, tx, account)
+	if err != nil {
+		return nil, err
+	}
+	payments := PaymentsAmong(payable, day, total)
+	out := make([]q.Transaction, len(payments))
+	for i, p := range payments {
+		out[i] = p.Transaction
+	}
+	return out, nil
 }

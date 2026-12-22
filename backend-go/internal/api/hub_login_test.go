@@ -1,7 +1,6 @@
 package api_test
 
-// tests/test_hub_login.py: logging in through the family hub, and the people the hub gives this app. The tests that
-// need accounts wait in pending-tests.txt.
+// tests/test_hub_login.py: logging in through the family hub, and the people the hub gives this app.
 
 import (
 	"context"

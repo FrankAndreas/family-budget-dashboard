@@ -1,6 +1,6 @@
 package api_test
 
-// tests/test_account_iban.py and test_api.py (accounts, privacy). The export's test waits in pending-tests.txt.
+// tests/test_account_iban.py and test_api.py (accounts, privacy).
 
 import (
 	"reflect"

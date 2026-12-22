@@ -2548,6 +2548,312 @@ def import_schema_bytes():
     return {"setup": setup, "users": out}
 
 
+@table("migros/testdata/files.json")
+def migros_files():
+    """migros_csv.receipts of invented and odd files, with each receipt's time as stored and the converter's prefix."""
+    from app import migros_csv, migros_import
+
+    head = migros_csv.HEADER
+
+    def one(day="12.09.2026", clock="11:35:25", store="Filiale Muster", till="270", number="133", article="Brot",
+            quantity="1", action="0.00", paid="3.50"):
+        return ";".join((day, clock, store, till, number, article, quantity, action, paid))
+
+    days = ["1.9.2026", "01.9.2026", "1.09.2026", "31.02.2026", "29.02.2028", "29.02.2026", "00.01.2026", "32.01.2026",
+            "01.13.2026", "01.00.2026", "01.01.26", "01.01.0000", "31.12.9999", "01.01.0001", "٠١.09.2026", "",
+            "2026-09-01", "01.01.2026x", "1 .9.2026", "01. 9.2026", "15.06.1890", "15.06.2040", "31.10.2038"]
+    clocks = ["", "9:5:1", "09:05", "24:00:00", "23:59:59", "23:59:60", "23:59:61", "23:60:00", "12:00:00 ", "1:2:3",
+              "12:00:00x", "١٢:00:00", "12:00:00\u00a0", "  7:00:00"]
+    paid = ["1'234.50", "1’000", "3.5e1", "NaN", "Infinity", "", "-0.00", "0.005", "0.015", "2.675", "-0.001", "1_000",
+            " +5 ", "5.", ".5", "1,50", "abc", "-", "1e-3", "0x10", "١٢", "99999999999999.999"]
+    quantity = ["0", "-0", "0.0", "abc", "", "1", "-1", "0.424", "0e5", "NaN"]
+    # Both clock changes: the hour that is missing and the hour that comes twice (the first of them counts)
+    changes = [(day, clock) for day in ("29.03.2026", "25.10.2026") for clock in
+               ("00:30:00", "01:59:59", "02:00:00", "02:30:00", "02:59:59", "03:00:00", "23:30:00")]
+    texts = [head + "\n" + one(day=d) + "\n" for d in days]
+    texts += [head + "\n" + one(clock=c) + "\n" for c in clocks]
+    texts += [head + "\n" + one(paid=p) + "\n" for p in paid]
+    texts += [head + "\n" + one() + "\n" + one(quantity=q, paid="-2.00") + "\n" + one(quantity=q, paid="0") + "\n"
+              for q in quantity]
+    texts += [head + "\n" + one(day=d, clock=c) + "\n" for d, c in changes]
+    texts += [head + "\n" + "\n".join(one(day=d, clock=c, number=str(i)) for i, (d, c) in enumerate(changes)) + "\n"]
+    texts += [
+        "", head, head + "\n\n;;;\n \n", head + "\nx;y\n", "\ufeff\ufeff" + head + "\n" + one() + "\n",
+        head + "\n" + one() + ";mehr;noch mehr\n", head + "\n" + one() + "\nkurz;1\n",
+        head + "\n" + one(article='"Brot; dunkel"') + "\n" + one(article='"zwei\nZeilen"', paid="x") + "\n",
+        head + "\n" + one(article="a\rb") + "\n", head + "\n" + one(article="Brot#1") + "\n"
+        + one(article="Brot", quantity="0", paid="-1") + "\n" + one(article="Brot", quantity="0", paid="-1") + "\n",
+        head + "\n" + one(store=" Filiale : Süd ", till="", number="", article="  STRASSE ") + "\n"
+        + one(store="Filiale : Süd", till="", number="", article="straße") + "\n",
+    ]
+    rng = random.Random(12)
+    articles = ["Brot", "brot ", "Milch", "Äpfel", "äpfel", "Straße", "STRASSE", "CUMULUS BON 5.-", "Depot", "İce", "ß"]
+    for _ in range(120):
+        rows = []
+        receipts = [(f"{rng.randrange(1, 29):02}.{rng.randrange(1, 13):02}.2026",
+                     f"{rng.randrange(24):02}:{rng.randrange(60):02}:{rng.randrange(60):02}",
+                     rng.choice(["Filiale Muster", "Beispiel Markt"]), str(rng.randrange(300)), str(rng.randrange(999)))
+                    for _ in range(rng.randrange(1, 5))]
+        for _ in range(rng.randrange(1, 40)):
+            day, clock, store, till, number = rng.choice(receipts)
+            amount = rng.choice([
+                f"{rng.randrange(-500, 2000) / 100:.2f}", f"{rng.randrange(-5000, 20000) / 1000:.3f}", "0.10", "0.20",
+                "-0.30", "1.95", "-1.95", "0.005", "-5.00",
+            ])
+            rows.append(one(day=day, clock=clock, store=store, till=till, number=number,
+                            article=rng.choice(articles), quantity=rng.choice(["1", "2", "-1", "0", "0.5"]),
+                            paid=amount))
+        texts.append(head + "\n" + "\n".join(rows) + "\n")
+    cases = []
+    for text in texts:
+        case = {"text": text, "is_migros": migros_csv.is_migros(text)}
+        try:
+            found = migros_csv.receipts(text)
+            case["receipts"] = []
+            for r in found:
+                try:
+                    utc = migros_import.to_utc(r).strftime("%Y-%m-%d %H:%M:%S")
+                except OverflowError:
+                    utc = None
+                case["receipts"].append({
+                    "key": r.key, "when": r.when.strftime("%Y-%m-%d %H:%M:%S"), "utc": utc, "store": r.store,
+                    "till": r.till, "number": r.number, "lines": [[line.name, line.amount] for line in r.lines],
+                    "total": r.total, "prefix": migros_import.converter_prefix(r),
+                })
+        except HTTPException as error:
+            case["detail"] = error.detail
+        except Exception as error:  # noqa: BLE001 - what Python answers with a 500
+            case["fails"] = type(error).__name__
+        cases.append(case)
+    return {"files": cases}
+
+
+# What an import writes, as SQLite holds it; the Go test asks the same
+MIGROS_DUMP = {
+    "bookings": (
+        "SELECT quote(CASE WHEN length(id) < 8 THEN id END) || '|' || quote(account_id) || '|' || quote(category_id) "
+        "|| '|' || quote(amount) || '|' || quote(date) || '|' || quote(description) || '|' || quote(member_id) || '|' "
+        "|| quote(split_id) || '|' || quote(split_shares) || '|' || quote(asset_id) || '|' || quote(asset_purchase) "
+        "|| '|' || quote(reference) || '|' || quote(receipt_expected) || '|' || quote(difference) || '|' "
+        "|| quote(difference_accepted) FROM transactions ORDER BY 1"
+    ),
+    "items": (
+        "SELECT quote(t.reference) || '|' || quote(t.date) || '|' || quote(i.position) || '|' || quote(i.name) || '|' "
+        "|| quote(i.amount) || '|' || quote(i.category_id) || '|' || quote(i.person_id) || '|' || quote((SELECT "
+        "group_concat(tag_id) FROM (SELECT tag_id FROM transaction_item_tags WHERE item_id = i.id ORDER BY tag_id))) "
+        "FROM transaction_items i JOIN transactions t ON t.id = i.transaction_id ORDER BY 1"
+    ),
+    "suggestions": (
+        "SELECT quote(name) || '|' || quote(name_key) || '|' || quote(category_id) || '|' || quote((SELECT "
+        "group_concat(tag_id) FROM (SELECT tag_id FROM article_rule_suggestion_tags WHERE suggestion_id = s.id "
+        "ORDER BY tag_id))) FROM article_rule_suggestions s ORDER BY 1"
+    ),
+}
+
+
+@table("migros/testdata/imports.json")
+def migros_imports():
+    """Previews and imports of a family set up with the statements the Go test runs too, and every row they write."""
+    import io
+
+    from app import migros_csv, migros_import
+
+    setup = [f"DELETE FROM {name}" for name in ("categories", "tags", "users", "accounts", "splits")]
+    for uid, name, role, allowance in (
+        ("u1", "mum", "PARENT", 1), ("u2", "dad", "PARENT", 1), ("u3", "teen", "CHILD", 1), ("u4", "oma", "PARENT", 1),
+    ):
+        setup.append("INSERT INTO users (id, username, role, has_allowance, privacy_enabled, is_active) "
+                     f"VALUES ('{uid}', '{name}', '{role}', {allowance}, 0, 1)")
+    setup.append("INSERT INTO shares (id, owner_id, grantee_id, level) VALUES ('s1', 'u2', 'u1', 'EDIT')")
+    setup.append("INSERT INTO shares (id, owner_id, grantee_id, level) VALUES ('s2', 'u4', 'u1', 'VIEW')")
+    for aid, owner, name, kind in (
+        ("a1", "u2", "Dad Bank", "BANK"), ("a2", "u1", "Bar", "CASH"), ("a3", "u1", "Bank", "BANK"),
+        ("a4", "u4", "Oma", "BANK"), ("a5", "u3", "Teen", "BANK"),
+    ):
+        setup.append(f"INSERT INTO accounts (id, user_id, name, type) VALUES ('{aid}', '{owner}', '{name}', '{kind}')")
+    for cid, name, kind, system, default in (
+        ("c1", "Lebensmittel", "EXPENSE", None, "GROCERIES"), ("c2", "Gesundheit", "EXPENSE", None, "HEALTHCARE"),
+        ("c3", "Unsorted", "EXPENSE", "UNSORTED", None), ("c4", "Haushalt", "EXPENSE", None, None),
+        ("c5", "Lohn", "INCOME", None, None),
+    ):
+        quoted_or_null = [f"'{v}'" if v else "NULL" for v in (system, default)]
+        setup.append("INSERT INTO categories (id, name, type, is_global, system_key, default_key) "
+                     f"VALUES ('{cid}', '{name}', '{kind}', 1, {', '.join(quoted_or_null)})")
+    setup += [f"INSERT INTO tags (id, name) VALUES ('{t}', '{n}')" for t, n in (("t1", "Velo"), ("t2", "Kinder"))]
+    setup += [
+        "INSERT INTO article_rules (id, name, name_key, category_id, created_at) "
+        "VALUES ('r1', 'Seife', 'seife', 'c4', '2026-01-01 00:00:00.000000')",
+        "INSERT INTO article_rule_tags (rule_id, tag_id) VALUES ('r1', 't1')",
+        "INSERT INTO article_rule_tags (rule_id, tag_id) VALUES ('r1', 't2')",
+        "INSERT INTO article_rule_suggestions (id, name, name_key, category_id, created_at, updated_at) VALUES "
+        "('g1', 'Milch', 'milch', 'c4', '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000')",
+    ]
+
+    def booking(tid, account, cents, day, description="Zahlung", reference=None, category="c3"):
+        ref = f"'{reference}'" if reference else "NULL"
+        setup.append(
+            "INSERT INTO transactions (id, account_id, category_id, amount, date, description, reference, "
+            "split_shares, receipt_expected, difference_accepted, asset_purchase) VALUES "
+            f"('{tid}', '{account}', '{category}', {cents}, '{day} 10:00:00.000000', '{description}', {ref}, "
+            "'null', 1, 0, 0)")
+
+    def bank_line(rid, tid, account, cents, day):
+        setup.append(
+            "INSERT INTO bank_rows (id, account_id, transaction_id, booked_on, text, amount, reference, imported_at) "
+            f"VALUES ('{rid}', '{account}', '{tid}', '{day}', 'Einkauf', {cents}, 'bank:{rid}', "
+            "'2026-10-01 00:00:00.000000')")
+
+    # Payments: exact and near amounts on three accounts, one too early, one money in
+    for tid, account, cents, day in (
+        ("p1", "a3", -1240, "2026-09-13"), ("p2", "a1", -1240, "2026-09-15"), ("p3", "a3", -1300, "2026-09-12"),
+        ("p4", "a4", -1240, "2026-09-12"), ("p5", "a3", -1240, "2026-09-08"), ("p6", "a2", 1240, "2026-09-13"),
+        ("p7", "a1", -705, "2026-03-30"), ("p8", "a3", -2000, "2026-10-30"),
+    ):
+        booking(tid, account, cents, day)
+        bank_line(f"b{tid}", tid, account, cents, day)
+    booking("m1", "a3", -900, "2026-08-02", "MIGROS getippt", category="c1")
+    setup.append("INSERT INTO transaction_items (id, transaction_id, position, name, amount, category_id) "
+                 "VALUES ('i1', 'm1', 0, 'Einkauf', 900, 'c1')")
+    booking("k1", "a3", -700, "2026-07-05", reference="migros:2026-07-05:Filiale Muster:270:9:Groceries:")
+
+    def row(day, clock, article, paid, quantity="1", number="133", store="Filiale Muster"):
+        return ";".join((day, clock, store, "270", number, article, quantity, "0.00", paid))
+
+    first = [
+        row("12.09.2026", "11:35:25", "Brot", "3.50"), row("12.09.2026", "11:35:25", "Zahnpasta", "6.95"),
+        row("12.09.2026", "11:35:25", "Karotten", "1.95"),
+    ]
+    rows = first + [
+        # Two categories with the same total, and a voucher: the first of them takes it
+        row("29.03.2026", "02:30:00", "Seife", "0.10", number="1"),
+        row("29.03.2026", "02:30:00", "Seife", "0.20", number="1"),
+        row("29.03.2026", "02:30:00", "Milch", "0.30", number="1"),
+        row("29.03.2026", "02:30:00", "Brot", "7.00", number="1"),
+        row("29.03.2026", "02:30:00", "CUMULUS BON", "-0.55", "0", number="1"),
+        row("25.10.2026", "02:30:00", "Milch", "10.00", number="2"),
+        row("25.10.2026", "02:30:00", "Brot", "10.00", number="2"),
+        row("25.10.2026", "02:30:00", "BON 1", "-0.005", "0", number="2"),
+        # Possibly booked, imported by the converter, nothing to pay, and one booked as the rule says
+        row("02.08.2026", "09:00:00", "Brot", "9.00", number="3"),
+        row("05.07.2026", "09:00:00", "Brot", "7.00", number="9"),
+        row("06.07.2026", "09:00:00", "BON", "-5.00", "0", number="4"),
+        row("07.07.2026", "00:30:00", "seife ", "2.20", number="5"),
+        row("07.07.2026", "00:30:00", "Gratis", "0.001", number="5"),
+    ]
+    text = "\n".join([migros_csv.HEADER, *rows]) + "\n"
+    changed = {
+        "articles": {
+            "brot": {"category_id": "c2", "tag_ids": ["t2", "t1", "t2"], "source": "change"},
+            "zahnpasta": {"category_id": "c2", "tag_ids": [], "source": "ai"},
+            "milch": {"category_id": "c4", "tag_ids": None, "source": "change"},
+            "seife": {"category_id": "c2", "tag_ids": [], "source": "ai"},
+            "karotten": {"category_id": "c5", "source": "fallback"},
+        },
+        "receipts": {
+            "migros:12.09.2026:11:35:25:Filiale Muster:270:133": {"payment": "p2"},
+            "migros:25.10.2026:02:30:00:Filiale Muster:270:2": {"payment": "new", "account_id": "a2"},
+            "migros:02.08.2026:09:00:00:Filiale Muster:270:3": {"include": 1},
+            "migros:06.07.2026:09:00:00:Filiale Muster:270:4": {"include": True},
+        },
+    }
+
+    @contextmanager
+    def family():
+        engine = create_engine("sqlite://")
+        models.Base.metadata.create_all(engine)
+        with Session(engine) as db:
+            for statement in setup:
+                db.connection().exec_driver_sql(statement)
+            db.commit()
+            yield db
+
+    # Choices and files a person wouldn't send: what is refused, what fails, what is taken as it is
+    key = "migros:12.09.2026:11:35:25:Filiale Muster:270:133"
+    plain = "\n".join([migros_csv.HEADER, *first]) + "\n"
+
+    def article(**choice):
+        return {"articles": {"brot": {"source": "change", "category_id": "c2", **choice}}}
+
+    def receipt(**choice):
+        return {"receipts": {key: choice}}
+
+    odd = [(plain, choices) for choices in (
+        "  ", "x", "[]", "5", "{", "\ufeff{}", '{"articles": null}', '{"receipts": []}', '{"articles": []}',
+        '{"articles": 0, "receipts": {}}', '{"other": 1}', "[" * 100000,
+    )]
+    odd += [(plain, json.dumps(choices)) for choices in (
+        article(category_id="c5"), article(category_id=None), article(category_id=5), article(category_id=["c2"]),
+        article(category_id={}), article(tag_ids="t1"), article(tag_ids=""), article(tag_ids=5), article(tag_ids=0),
+        article(tag_ids=True), article(tag_ids=False), article(tag_ids=["nope"]), article(tag_ids=[5]),
+        article(tag_ids=[None]), article(tag_ids=[["t1"]]), article(tag_ids={"t2": 1, "t1": 2}),
+        article(tag_ids={"x": 1}), article(tag_ids=["nope", {}]), article(source="rule", category_id="nope"),
+        article(source=["change"]), {"articles": {"brot": 5}}, {"articles": {"nichts": {"source": "change"}}},
+        receipt(include=False), receipt(include=0), receipt(include="false"), receipt(include=[]),
+        receipt(include=None), receipt(account_id="nope"), receipt(account_id="a4"), receipt(account_id="a5"),
+        receipt(account_id=5), receipt(account_id=True), receipt(account_id=1.5), receipt(account_id=["a3"]),
+        receipt(account_id={"a": 1}), receipt(account_id=0), receipt(account_id=""), receipt(account_id="a2"),
+        receipt(payment="new"), receipt(payment="nope"), receipt(payment=5), receipt(payment=["p2"]),
+        receipt(payment=0), receipt(payment="p6"), receipt(payment="p5"), receipt(payment="p4"),
+        receipt(payment="p1", include=False), receipt(payment="nope", include=False), {"receipts": {key: 5}},
+        {"receipts": {key: 0}}, {"receipts": {key: "x"}}, {"receipts": {"unknown": 5}},
+    )]
+    header = migros_csv.HEADER + "\n"
+    line = "12.09.2026;11:35:25;Filiale Muster;270;133;{};1;0.00;{}\n"
+    odd += [(text, "") for text in (
+        header + line.format("x" * 120, "1.00"), header + line.format("x" * 121, "1.00"),
+        header + line.format("", "1.00"), header + line.format("Brot", "0.00"), header,
+        header + line.format("Brot", "1e400"), "nichts", header + line.format("a\rb", "1.00"),
+        header + "31.12.9999;23:00:00;F;1;1;Brot;1;0;1\n", header + "01.01.0001;00:10:00;F;1;1;Brot;1;0;1\n",
+    )]
+
+    def outcome(action, text, choices):
+        with family() as db:
+            user = db.get(models.User, "u1")
+            upload = SimpleNamespace(file=io.BytesIO(text.encode()))
+            try:
+                if action == "preview":
+                    answer = migros_import.preview_migros(upload, choices, "", user, db)
+                else:
+                    answer = migros_import.run_migros(upload, choices, user, db)
+                # As FastAPI writes it
+                json.dumps(answer, allow_nan=False, ensure_ascii=False).encode()
+            except HTTPException as error:
+                return {"status": error.status_code, "detail": error.detail}
+            except Exception as error:  # noqa: BLE001 - what Python answers with a 500
+                return {"status": 500, "fails": type(error).__name__}
+            tables = [r[0] for r in db.connection().exec_driver_sql(MIGROS_DUMP["bookings"])]
+            items = [r[0] for r in db.connection().exec_driver_sql(MIGROS_DUMP["items"])]
+            return {"status": 200, "answer": answer, "bookings": tables, "items": items}
+
+    cases = [
+        {"action": action, "text": text, "choices": choices, **outcome(action, text, choices)}
+        for text, choices in odd
+        for action in ("preview", "import")
+    ]
+
+    steps = []
+    with family() as db:
+        user = db.get(models.User, "u1")
+
+        def upload():
+            return SimpleNamespace(file=io.BytesIO(text.encode()))
+
+        for action, choices in (
+            ("preview", ""), ("preview", json.dumps(changed)), ("import", json.dumps(changed)), ("preview", ""),
+            ("import", ""),
+        ):
+            if action == "preview":
+                answer = migros_import.preview_migros(upload(), choices, "", user, db)
+            else:
+                answer = migros_import.run_migros(upload(), choices, user, db)
+            tables = {
+                name: [r[0] for r in db.connection().exec_driver_sql(query)] for name, query in MIGROS_DUMP.items()
+            }
+            db.commit()
+            steps.append({"action": action, "choices": choices, "answer": answer, "tables": tables})
+    return {"setup": setup, "queries": [MIGROS_DUMP], "file": [text], "steps": steps, "odd": cases}
+
+
 def main(wanted):
     if wanted == ["--list"]:
         print("\n".join(TABLES))

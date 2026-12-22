@@ -108,3 +108,13 @@ SELECT reference FROM bank_rows;
 INSERT INTO bank_rows (id, account_id, transaction_id, booked_on, valuta_on, text, amount, balance, reference,
                        imported_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- The keys of the receipts an import or the converter booked (migros_import.already_imported).
+-- name: MigrosReferences :many
+SELECT reference FROM transactions WHERE reference LIKE 'migros:%';
+
+-- A new booking of a receipt import, as Python's ORM writes it: no split_shares, not even the text null.
+-- name: InsertImportedReceipt :exec
+INSERT INTO transactions (id, account_id, category_id, amount, date, description, reference, receipt_expected,
+                          difference_accepted, asset_purchase)
+VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0);

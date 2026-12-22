@@ -27,6 +27,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/messages"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/money"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/privacy"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pyjson"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pytext"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/reconcile"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/seed"
@@ -359,7 +360,7 @@ func checkRows(
 			messages.Args{"line": unknown.String()})
 	}
 	for _, change := range choices.Changes {
-		if truthy(change.Remember) {
+		if pyjson.Truthy(change.Remember) {
 			if err := privacy.ParentsOnly(ctx, me, "only_parents_import_rules"); err != nil {
 				return out, err
 			}
@@ -409,7 +410,7 @@ func checkRows(
 		}
 		problems := []string{problem}
 		// Any non-empty text is checked, so "   " is an error rather than silently ignored
-		if change != nil && truthy(change.Remember) {
+		if change != nil && pyjson.Truthy(change.Remember) {
 			remember, isText := change.Remember.(string)
 			if !isText {
 				return out, errors.New("a rule's text that is no text")

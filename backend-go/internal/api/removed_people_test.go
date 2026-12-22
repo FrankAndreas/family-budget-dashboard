@@ -1,7 +1,7 @@
 package api_test
 
 // tests/test_removed_people.py: people the family hub no longer lists for this app are hidden with their data; parents
-// may delete it. test_removed_not_listed waits in pending-tests.txt (the export).
+// may delete it.
 
 import (
 	"encoding/json"

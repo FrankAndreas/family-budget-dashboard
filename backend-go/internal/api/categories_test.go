@@ -1,8 +1,7 @@
 package api_test
 
 // tests/test_categories.py, test_default_category_names.py, test_system_category_names.py, test_rule_presets.py (the
-// seeding) and test_api.py's categories. Those that need bookings, budgets, the import, reports or the export wait in
-// pending-tests.txt.
+// seeding) and test_api.py's categories.
 
 import (
 	"context"

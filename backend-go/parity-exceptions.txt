@@ -153,3 +153,4 @@ tests/test_functional_review.py::TestRefunds::test_rules_never_turn_a_credit_int
 tests/test_bank_import.py::test_transfer_rule = TestBankTransferRule
 # One Go test with both Python tests' cases
 tests/test_system_category_names.py::test_import_accepts_both_names = TestImportAcceptsBothNames
+tests/test_article_ai.py::test_capped = TestArticleCapped
