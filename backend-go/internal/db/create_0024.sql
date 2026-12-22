@@ -81,8 +81,8 @@ CREATE TABLE attachments (
 	sha256 VARCHAR NOT NULL, 
 	created_at DATETIME NOT NULL, 
 	PRIMARY KEY (id), 
-	FOREIGN KEY(transaction_id) REFERENCES transactions (id) ON DELETE CASCADE, 
-	FOREIGN KEY(owner_id) REFERENCES users (id) ON DELETE SET NULL
+	FOREIGN KEY(owner_id) REFERENCES users (id) ON DELETE SET NULL, 
+	FOREIGN KEY(transaction_id) REFERENCES transactions (id) ON DELETE CASCADE
 );
 CREATE TABLE bank_rows (
 	id VARCHAR NOT NULL, 
@@ -189,10 +189,10 @@ CREATE TABLE "settlements" (
 	from_transaction_id VARCHAR, 
 	to_transaction_id VARCHAR, 
 	PRIMARY KEY (id), 
-	FOREIGN KEY(to_user_id) REFERENCES users (id), 
-	FOREIGN KEY(to_transaction_id) REFERENCES transactions (id), 
+	FOREIGN KEY(from_transaction_id) REFERENCES transactions (id), 
 	FOREIGN KEY(from_user_id) REFERENCES users (id), 
-	FOREIGN KEY(from_transaction_id) REFERENCES transactions (id)
+	FOREIGN KEY(to_transaction_id) REFERENCES transactions (id), 
+	FOREIGN KEY(to_user_id) REFERENCES users (id)
 );
 CREATE TABLE shares (
 	id VARCHAR NOT NULL, 
@@ -233,9 +233,9 @@ CREATE TABLE transaction_items (
 	category_id VARCHAR NOT NULL, 
 	person_id VARCHAR, 
 	PRIMARY KEY (id), 
-	FOREIGN KEY(transaction_id) REFERENCES transactions (id) ON DELETE CASCADE, 
 	FOREIGN KEY(category_id) REFERENCES categories (id), 
-	FOREIGN KEY(person_id) REFERENCES users (id) ON DELETE SET NULL
+	FOREIGN KEY(person_id) REFERENCES users (id) ON DELETE SET NULL, 
+	FOREIGN KEY(transaction_id) REFERENCES transactions (id) ON DELETE CASCADE
 );
 CREATE TABLE "transactions" (
 	id VARCHAR NOT NULL, 
@@ -254,11 +254,11 @@ CREATE TABLE "transactions" (
 	difference_accepted BOOLEAN DEFAULT 0 NOT NULL, 
 	asset_purchase BOOLEAN DEFAULT 0 NOT NULL, 
 	PRIMARY KEY (id), 
-	FOREIGN KEY(category_id) REFERENCES categories (id), 
-	FOREIGN KEY(split_id) REFERENCES splits (id), 
-	FOREIGN KEY(member_id) REFERENCES users (id), 
+	FOREIGN KEY(account_id) REFERENCES accounts (id), 
 	FOREIGN KEY(asset_id) REFERENCES assets (id), 
-	FOREIGN KEY(account_id) REFERENCES accounts (id)
+	FOREIGN KEY(category_id) REFERENCES categories (id), 
+	FOREIGN KEY(member_id) REFERENCES users (id), 
+	FOREIGN KEY(split_id) REFERENCES splits (id)
 );
 CREATE TABLE user_emails (
 	id VARCHAR NOT NULL, 

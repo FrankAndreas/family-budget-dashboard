@@ -23,7 +23,8 @@ const (
 	defaultLanguageValue  = "de"
 )
 
-// Settings are the backend's settings. An empty string: not set.
+// Settings are the backend's settings. An empty string: not set. A variable set empty counts as Python takes it: as
+// unset, except CORS_ORIGINS (and, here alone, DATABASE_URL, which stops Python's start).
 type Settings struct {
 	DatabaseURL string
 	// AttachmentsDir is where the receipt files are (ATTACHMENTS_DIR; else "attachments" beside the database).
@@ -47,14 +48,23 @@ type Settings struct {
 	InventoryPublicURL string
 }
 
-// FromEnv reads the settings through getenv (os.Getenv); a variable set empty counts as unset. The error names the
-// variable that stops the start: only DATABASE_URL.
-func FromEnv(getenv func(string) string) (Settings, error) {
+// FromEnv reads the settings through lookup (os.LookupEnv). The error names the variable that stops the start: only
+// DATABASE_URL.
+func FromEnv(lookup func(string) (string, bool)) (Settings, error) {
+	getenv := func(name string) string {
+		v, _ := lookup(name)
+		return v
+	}
 	or := func(name, def string) string {
 		if v := getenv(name); v != "" {
 			return v
 		}
 		return def
+	}
+	// main.py: set but empty, it names no origin
+	origins, set := lookup("CORS_ORIGINS")
+	if !set {
+		origins = DefaultCORSOrigins
 	}
 	url := DatabaseURL(getenv)
 	file, err := databaseFile(url)
@@ -65,7 +75,7 @@ func FromEnv(getenv func(string) string) (Settings, error) {
 		DatabaseURL:        url,
 		AttachmentsDir:     or("ATTACHMENTS_DIR", filepath.Join(filepath.Dir(file), "attachments")),
 		DefaultLanguage:    or("DEFAULT_LANGUAGE", defaultLanguageValue),
-		CORSOrigins:        strings.Split(or("CORS_ORIGINS", DefaultCORSOrigins), ","),
+		CORSOrigins:        strings.Split(origins, ","),
 		InboundSecret:      getenv("INBOUND_SECRET"),
 		AIToken:            getenv("INFOMANIAK_AI_TOKEN"),
 		AIProductID:        getenv("INFOMANIAK_AI_PRODUCT_ID"),

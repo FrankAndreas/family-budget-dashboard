@@ -7,10 +7,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/validation"
 )
 
 // Error is an error answer. Returned from a Huma handler it is written as it is (huma.StatusError), with Headers
@@ -41,8 +43,8 @@ func Coded(status int, detail, code string) error {
 	return &Error{Status: status, Detail: detail, Code: code}
 }
 
-// Write answers err where no handler returns it (a middleware): an *Error as it is, anything else as Huma's 500,
-// logged with its text (newError), which the answer doesn't have.
+// Write answers err where no handler returns it (a middleware): an *Error as it is, anything else as a 500, logged
+// with its text (newError), which the answer doesn't have (api.faults writes it).
 func Write(api huma.API, ctx huma.Context, err error) {
 	var e *Error
 	if !errors.As(err, &e) {
@@ -116,11 +118,11 @@ func newError(status int, msg string, errs ...error) huma.StatusError {
 		if err == nil {
 			continue
 		}
-		item := ValidationItem{Type: "invalid", Loc: []any{"body"}, Msg: err.Error()}
+		item := ValidationItem{Type: "invalid", Loc: []any{"body"}, Msg: invalidValue}
 		var detailer huma.ErrorDetailer
 		if errors.As(err, &detailer) {
 			d := detailer.ErrorDetail()
-			item.Msg, item.Loc = d.Message, location(d.Location)
+			item.Msg, item.Loc = safeMessage(d.Message), location(d.Location)
 		}
 		if strings.HasPrefix(item.Msg, missingPrefix) && strings.HasSuffix(item.Msg, missingSuffix) {
 			// Huma reports the object, and names the property in the text; a 422's loc names the property
@@ -133,6 +135,69 @@ func newError(status int, msg string, errs ...error) huma.StatusError {
 		items = append(items, ValidationItem{Type: "invalid", Loc: []any{"body"}, Msg: msg})
 	}
 	return &Error{Status: status, Detail: items}
+}
+
+// invalidValue stands for a message that could repeat what was sent or show Go's insides: a decoder's, or an error
+// that says nothing about where it is.
+const invalidValue = "Invalid value"
+
+var (
+	// quoting are Huma's messages that go on with a parser's error, which can quote the value: cut off before it
+	quoting = []string{
+		validation.MsgExpectedRFC5322Email, validation.MsgExpectedRFC3986URI, validation.MsgExpectedRFC4122UUID,
+		validation.MsgExpectedRegexp, validation.MsgExpectedDuration,
+	}
+	// own are Huma's other messages: what they fill in comes from the schema
+	own = templates(
+		validation.MsgUnexpectedProperty, validation.MsgExpectedRFC3339DateTime, validation.MsgExpectedRFC1123DateTime,
+		validation.MsgExpectedRFC3339Date, validation.MsgExpectedRFC3339Time, validation.MsgExpectedRFC5322EmailBare,
+		validation.MsgExpectedRFC5890Hostname, validation.MsgExpectedRFC2673IPv4, validation.MsgExpectedRFC2373IPv6,
+		validation.MsgExpectedRFCIPAddr, validation.MsgExpectedRFC3986AbsoluteURI, validation.MsgExpectedRFC6570URITemplate,
+		validation.MsgExpectedRFC6901JSONPointer, validation.MsgExpectedRFC6901RelativeJSONPointer,
+		validation.MsgExpectedMatchAtLeastOneSchema, validation.MsgExpectedMatchExactlyOneSchema,
+		validation.MsgExpectedNotMatchSchema, validation.MsgExpectedPropertyNameInObject, validation.MsgExpectedBoolean,
+		validation.MsgExpectedNull, validation.MsgExpectedNumber, validation.MsgExpectedInteger, validation.MsgExpectedString,
+		validation.MsgExpectedBase64String, validation.MsgExpectedArray, validation.MsgExpectedObject,
+		validation.MsgExpectedArrayItemsUnique, validation.MsgExpectedOneOf, validation.MsgExpectedConst,
+		validation.MsgExpectedMinimumNumber, validation.MsgExpectedExclusiveMinimumNumber,
+		validation.MsgExpectedMaximumNumber, validation.MsgExpectedExclusiveMaximumNumber,
+		validation.MsgExpectedNumberBeMultipleOf, validation.MsgExpectedMinLength, validation.MsgExpectedMaxLength,
+		validation.MsgExpectedBePattern, validation.MsgExpectedMatchPattern, validation.MsgExpectedMinItems,
+		validation.MsgExpectedMaxItems, validation.MsgExpectedMinProperties, validation.MsgExpectedMaxProperties,
+		validation.MsgExpectedRequiredProperty, validation.MsgExpectedDependentRequiredProperty,
+		// Huma's for parameters, which it has no names for
+		"required %s parameter is missing", "unknown query parameter", "invalid integer", "invalid float",
+		"invalid floating value", "invalid boolean", "expected at most one value, but received multiple values",
+	)
+)
+
+// templates matches any of these format strings, whatever is filled in.
+func templates(formats ...string) *regexp.Regexp {
+	verb := regexp.MustCompile(`%[a-z]`)
+	patterns := make([]string, len(formats))
+	for i, format := range formats {
+		parts := verb.Split(format, -1)
+		for j := range parts {
+			parts[j] = regexp.QuoteMeta(parts[j])
+		}
+		patterns[i] = strings.Join(parts, ".*")
+	}
+	return regexp.MustCompile(`(?s)^(?:` + strings.Join(patterns, "|") + `)$`)
+}
+
+// safeMessage is msg if it is one of Huma's own, without the part that could quote the value.
+func safeMessage(msg string) string {
+	// First: "expected string to be %s" would take these whole
+	for _, format := range quoting {
+		start := strings.TrimSuffix(format, ": %v")
+		if strings.HasPrefix(msg, start+": ") {
+			return start
+		}
+	}
+	if own.MatchString(msg) {
+		return msg
+	}
+	return invalidValue
 }
 
 // location turns Huma's "body.items[2].title" into a 422's loc, ["body", "items", 2, "title"].
@@ -160,7 +225,7 @@ func location(path string) []any {
 }
 
 // Schema is what the API documents for an error: only the 422, as HTTPValidationError. The other
-// errors' {"detail": code} stay undocumented there, as they do in the frontend's types.
+// refusals' {"detail": text} stay undocumented there, as in FastAPI's document.
 func (Error) Schema(r huma.Registry) *huma.Schema {
 	m := r.Map()
 	m["ValidationError"] = &huma.Schema{

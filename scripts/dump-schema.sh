@@ -5,6 +5,7 @@
 #                                           name, whitespace collapsed, sqlite_% internals left out)
 #   backend-go/internal/db/create_0024.sql  the statements Alembic ran, as stored, executed by db.Setup on an empty
 #                                           database (tables first, then indexes)
+# Both have each table's foreign keys sorted, so a run on the same migrations writes the same files.
 # Run it on the host (needs venv/ with the backend's packages) after a new migration.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -12,8 +13,9 @@ out="$root/backend-go/internal/db"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# The app's modules read these when imported: always a throwaway folder, never the backend's own database
-DATABASE_URL="sqlite:///$tmp/m.db" ATTACHMENTS_DIR="$tmp/attachments" PYTHONDONTWRITEBYTECODE=1 \
+# The app's modules read these when imported: always a throwaway folder, never the backend's own database.
+# PYTHONHASHSEED: no order in the output hangs on Python's hashes
+PYTHONHASHSEED=0 DATABASE_URL="sqlite:///$tmp/m.db" ATTACHMENTS_DIR="$tmp/attachments" PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH="$root/backend" "$root/venv/bin/python" - "$tmp/m.db" "$out" <<'PY'
 import re
 import sys
@@ -38,6 +40,19 @@ with engine.connect() as conn:
         if kind == "table" and name != "alembic_version":
             assert conn.exec_driver_sql(f'SELECT count(*) FROM "{name}"').scalar() == 0, f"rows in {name}"
 
+# Alembic's batch mode rebuilds a table with its unnamed foreign keys in the order of a set of objects, which differs
+# from run to run (also with a fixed hash seed). Their order means nothing: sorted here
+FOREIGN_KEY = re.compile(
+    r"(?:CONSTRAINT \w+ )?FOREIGN KEY ?\([^)]*\) REFERENCES \w+ ?\([^)]*\)(?: ON DELETE (?:CASCADE|SET NULL))?"
+)
+
+
+def in_order(sql):
+    keys = iter(sorted(FOREIGN_KEY.findall(sql)))
+    return FOREIGN_KEY.sub(lambda _: next(keys), sql)
+
+
+rows = [(kind, name, table, in_order(sql)) for kind, name, table, sql in rows]
 squash = lambda s: re.sub(r"\s+", " ", s).strip()
 lines = [f"{t}|{n}|{tb}|{squash(s)}" for t, n, tb, s in sorted(rows, key=lambda r: (r[0], r[1]))]
 lines.append(f"alembic_version|{version}")

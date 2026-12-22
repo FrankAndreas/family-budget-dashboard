@@ -55,7 +55,7 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	settings, err := config.FromEnv(os.Getenv)
+	settings, err := config.FromEnv(os.LookupEnv)
 	if err != nil {
 		return err
 	}

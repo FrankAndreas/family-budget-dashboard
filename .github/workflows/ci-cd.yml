@@ -271,6 +271,22 @@ jobs:
           sarif_file: 'trivy-backend-results.sarif'
         continue-on-error: true
 
+      - name: Run Trivy vulnerability scanner (Go backend)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: 'fs'
+          scan-ref: 'backend-go'
+          format: 'sarif'
+          output: 'trivy-backend-go-results.sarif'
+
+      # A category of its own: else it would replace the Python backend's alerts
+      - name: Upload Trivy results of the Go backend to GitHub Security
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: 'trivy-backend-go-results.sarif'
+          category: 'trivy-backend-go'
+        continue-on-error: true
+
   # Docker images, built while the tests run: each image and platform on a machine of its own (arm64 natively, not
   # emulated), pushed by digest only. `publish` joins the platforms under the commit's tag; `release-tags` adds
   # latest and the other tags once every test and the integration test passed, so the NAS never pulls an untested build
