@@ -168,6 +168,12 @@ func (a *app) serve(ctx context.Context, listener net.Listener, grace time.Durat
 	// Only after the stop: when the server failed, ctx goes on, and closing the database ends the work
 	if ctx.Err() != nil {
 		for _, ended := range a.background {
+			// Looked at first: once the stop's time is used up, both cases below would be ready
+			select {
+			case <-ended:
+				continue
+			default:
+			}
 			select {
 			case <-ended:
 			case <-stopping.Done():

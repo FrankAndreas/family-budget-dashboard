@@ -48,7 +48,7 @@ func TestHostileMails(t *testing.T) {
 		}
 	}
 	// The layout of a PDF's text has the rules that search within a line
-	for _, repeated := range []string{"  an: x", "CH", "00 ", "0" + strings.Repeat(" ", 1000), "AB12 3456 "} {
+	for _, repeated := range []string{"  an: x", "CH", "00 ", "0" + strings.Repeat(" ", 1000), "AB12 3456 ", "a@b.ch ", "079 123 45 67 ", "CH93 0076 2011 6238 5295 7 ", "0 1 ", "von: ", "1.50 x   "} {
 		text := strings.Repeat(repeated, size/len(repeated))
 		started := time.Now()
 		receiptfiles.WithoutPersonal(text, true)

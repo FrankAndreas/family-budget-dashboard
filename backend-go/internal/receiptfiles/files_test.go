@@ -10,6 +10,7 @@ import (
 	"image"
 	_ "image/jpeg"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -421,17 +422,18 @@ func TestHostilePDFs(t *testing.T) {
 	allGone(t, found)
 }
 
-// pdftotext's exit 3: the file forbids taking its text. Its pages are not drawn either, a picture can't be filtered.
-func TestAPDFThatForbidsItsTextIsNotSentAsPictures(t *testing.T) {
-	drawn := filepath.Join(t.TempDir(), "drawn")
-	standIn(t, 5*time.Second, map[string]string{
-		"pdftotext": "exit 3",
-		"pdfinfo":   "echo >> " + drawn,
-		"pdftoppm":  "echo >> " + drawn,
-	})
-	unreadable(t, "application/pdf", apitest.PDFWithText("Von: Max Muster"))
-	if _, err := os.Stat(drawn); !os.IsNotExist(err) {
-		t.Error("its pages were drawn", err)
+// A file that forbids copying is read as any other: Debian's pdftotext doesn't hold the restriction. Should a later
+// one refuse, this notices: the pages would then go as pictures, which can't be filtered.
+func TestAPDFThatForbidsCopyingSendsItsFilteredText(t *testing.T) {
+	locked := apitest.PDFLocked("Von: Erika Beispiel", "frage@example.ch", "Brot 3.50")
+	info := exec.CommandContext(t.Context(), "pdfinfo", "-")
+	info.Stdin = bytes.NewReader(locked)
+	if out, err := info.Output(); err != nil || !strings.Contains(string(out), "copy:no") {
+		t.Fatalf("not locked: %v %s", err, out)
+	}
+	parts := content(t, "application/pdf", locked)
+	if len(parts) != 1 || parts[0].ImageURL != "" || parts[0].Text != "[E-Mail]\nBrot 3.50" {
+		t.Errorf("%q", parts)
 	}
 }
 
@@ -456,5 +458,82 @@ func TestPDFToolsGetNoSecrets(t *testing.T) {
 	slices.Sort(names)
 	if !slices.Equal(names, []string{"HOME", "LANG", "PATH"}) {
 		t.Errorf("%q", names)
+	}
+}
+
+// Letters set apart and kerned, as in letterheads: pdftotext puts blanks inside the words, which the filters for whole
+// words don't see. Nothing personal of it is sent, and no amount, date or article is lost.
+func TestLetterspacedTextInAPDF(t *testing.T) {
+	blanks := strings.NewReplacer(" ", "", "\n", "")
+	for _, tracking := range []float64{0.1, 0.12, 0.15, 0.2} {
+		for _, size := range []int{7, 9, 10} {
+			page := apitest.Tracked(40, 760, size, tracking, "Muster Laden AG") +
+				apitest.Tracked(40, 745, size, tracking, "laden.frage@example.ch") +
+				apitest.Tracked(40, 730, size, tracking, "Tel. 044 123 45 67") +
+				apitest.Tracked(40, 715, size, tracking, "+41 79 123 45 67") +
+				apitest.Tracked(40, 700, size, tracking, "CH93 0076 2011 6238 5295 7") +
+				apitest.Tracked(340, 760, size, tracking, "An: Erika Beispiel") +
+				apitest.Tracked(340, 745, size, tracking, "von: Max Muster") +
+				"BT /F1 10 Tf 40 600 Td (Brot) Tj ET\nBT /F1 10 Tf 480 600 Td (3.50) Tj ET\n" +
+				"BT /F1 10 Tf 40 585 Td (2 Stk @ 1.50) Tj ET\nBT /F1 10 Tf 480 585 Td (3.00) Tj ET\n" +
+				"BT /F1 10 Tf 40 570 Td (Datum 12.10.2026) Tj ET\n"
+			parts := content(t, "application/pdf", apitest.PDFOfPages("", apitest.Page{Width: 595, Height: 842, Stream: page}))
+			if len(parts) != 1 {
+				t.Fatal(len(parts))
+			}
+			sent := blanks.Replace(parts[0].Text)
+			for _, personal := range []string{"example", "frage", "0441234567", "791234567", "0076", "Erika", "Beispiel", "MaxMuster"} {
+				if strings.Contains(sent, personal) {
+					t.Errorf("%g em, %d pt: %q in %q", tracking, size, personal, parts[0].Text)
+				}
+			}
+			for _, needed := range []string{"Brot3.50", "2Stk@1.503.00", "Datum12.10.2026"} {
+				if !strings.Contains(sent, needed) {
+					t.Errorf("%g em, %d pt: lost %q in %q", tracking, size, needed, parts[0].Text)
+				}
+			}
+		}
+	}
+}
+
+// The second pass, on texts as pdftotext writes them: what it takes out and what it leaves.
+func TestPersonalTextSetApart(t *testing.T) {
+	for _, c := range [][2]string{
+		// An address, a number, an IBAN and a name after a header, with blanks inside
+		{"l a d e n. frage@ exam ple. ch   3.50", "[E-Mail]   3.50"},
+		{"beispiel 18@example. ch", "[E-Mail]"},
+		{"+41 79 1 2 3 4 5 6 7   Brot", "[Tel.]   Brot"},
+		{"Tel. 0 4 4 1 2 3 4 5 6 7", "Tel. [Tel.]"},
+		{"C H 9 3 0 0 7 6 2 0 1 1 6 2 3 8 5 2 9 5 7", "[IBAN]"},
+		{"Brot   v o n :E r ika M u s t er f ra u   3.50", "Brot      3.50"},
+		{"A n t w o r t   an: x", "A n t w o r t   "},
+		{"l a d e n@example.ch", "[E-Mail]"},
+		{"e r i k a @ e x", ""},
+		// Wide word spacing cuts a number into columns
+		{"Tel.   0 79   123    45   67        x", "Tel.   [Tel.]        x"},
+		{"0041      79    123    45    67Bitte   bezahlen", "[Tel.]Bitte   bezahlen"},
+		{"+ 41   79   1 23   45   67", "[Tel.]"},
+		// ... but no amount or date goes with it, nor the decimals of one
+		{"0   1234   5678   12.50", "0   1234   5678   12.50"},
+		{"1.0   123   456   789", "1.0   123   456   789"},
+		{"Nr 0   12.10.2026   05.10.2026", "Nr 0   12.10.2026   05.10.2026"},
+		{"0    3.50    0    4.20", "0    3.50    0    4.20"},
+		// Amounts and dates beside them stay
+		{"0 4 4 1 2 3 4 5 6 7 12.80", "[Tel.] 12.80"},
+		{"v o n : E r i k a 12.10.2026 99.50", " 12.10.2026 99.50"},
+		// Nothing personal: as it is
+		{"2 Stk @ 1.50   3.00", "2 Stk @ 1.50   3.00"},
+		{"Bananen 3 @ CHF 0.50", "Bananen 3 @ CHF 0.50"},
+		{"B r o t   3 . 5 0", "B r o t   3 . 5 0"},
+		{"Art. 10 123456789 Stk", "Art. 10 123456789 Stk"},
+		{"Total CHF 1'234.50", "Total CHF 1'234.50"},
+		// A value that is a date or an amount stays, in the middle of a line too
+		{"Zeitraum   von: 01.10.2026 bis 05.10.2026", "Zeitraum   von: 01.10.2026 bis 05.10.2026"},
+		{"Konto  an: 99.50", "Konto  an: 99.50"},
+		{"v o n : 0 1 . 1 0 . 2 0 2 6", "v o n : 0 1 . 1 0 . 2 0 2 6"},
+	} {
+		if got := receiptfiles.WithoutPersonal(c[0], true); got != c[1] {
+			t.Errorf("%q: got %q, want %q", c[0], got, c[1])
+		}
 	}
 }

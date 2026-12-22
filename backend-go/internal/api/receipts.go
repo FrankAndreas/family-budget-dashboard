@@ -39,7 +39,7 @@ func NewAIService(deps Deps) *ai.Service {
 	return &ai.Service{
 		DB: deps.DB, Settings: settings, Client: client, Now: deps.Now,
 		Files:   attachments.Service{DB: deps.DB, Files: attachments.Files{Dir: deps.Settings.AttachmentsDir}},
-		Prepare: receiptfiles.ForAI,
+		Prepare: receiptfiles.ForAI, PrepareTimeout: deps.ReceiptTimeout,
 	}
 }
 

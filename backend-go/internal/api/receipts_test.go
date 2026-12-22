@@ -691,3 +691,142 @@ func TestAHangUpDoesNotStopTheReading(t *testing.T) {
 		t.Error(rowCount(w, "receipt_reads"), rowCount(w, "attachments"))
 	}
 }
+
+// slowPDFs makes pdftotext hang for a file that says SLOW and read every other one; the file it gives notes each start
+// of a slow one.
+func slowPDFs(t *testing.T) (starts func() int) {
+	t.Helper()
+	dir := t.TempDir()
+	started := filepath.Join(dir, "started")
+	script := "#!/bin/sh\nif grep -q SLOW; then echo x >> " + started + "; exec sleep 60; fi\necho 'Brot 3.50'\n"
+	if err := os.WriteFile(filepath.Join(dir, "pdftotext"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	return func() int {
+		raw, _ := os.ReadFile(started)
+		return strings.Count(string(raw), "x")
+	}
+}
+
+func waitFor(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("never: " + what)
+		}
+	}
+}
+
+// sendReceipt uploads with a context of its own; the channel gets the status once the app is done with the request.
+func sendReceipt(t *testing.T, ctx context.Context, w *apitest.World, headers apitest.Headers, data []byte) <-chan int {
+	t.Helper()
+	body, kind := upload(t, "beleg.pdf", data)
+	request := httptest.NewRequestWithContext(ctx, http.MethodPost, readPath, bytes.NewReader(body))
+	request.Header.Set("Content-Type", kind)
+	request.Header.Set("Authorization", headers["Authorization"])
+	done := make(chan int, 1)
+	go func() {
+		recorder := httptest.NewRecorder()
+		w.Handler.ServeHTTP(recorder, request)
+		done <- recorder.Code
+	}()
+	return done
+}
+
+func toolLimit(t *testing.T, limit time.Duration) {
+	old := pdf.Default.Timeout
+	pdf.Default.Timeout = limit
+	t.Cleanup(func() { pdf.Default.Timeout = old })
+}
+
+// A file is prepared only while its sender is there: who hangs up stops waiting and working at once, and nothing of
+// theirs is stored or counted.
+func TestUploadsWhoseSenderLeftFreeTheirPlace(t *testing.T) {
+	w, fake := aiWorld(t)
+	mum, dad := w.Register("mum", "PARENT").Headers, w.Register("dad", "PARENT").Headers
+	fake.answer = oneLine
+	starts := slowPDFs(t)
+	// Longer than the test waits: only the hang-up ends a tool here
+	toolLimit(t, 20*time.Second)
+	ctx, hangUp := context.WithCancel(t.Context())
+	defer hangUp()
+	var slow []<-chan int
+	for range 4 {
+		slow = append(slow, sendReceipt(t, ctx, w, mum, apitest.PDFWithText("SLOW")))
+	}
+	waitFor(t, "a slow tool", func() bool { return starts() == 1 })
+	hangUp()
+	gone := time.After(5 * time.Second)
+	for _, done := range slow {
+		select {
+		case <-done:
+		case <-gone:
+			t.Fatal("still at work for a sender that left")
+		}
+	}
+	select {
+	case status := <-sendReceipt(t, t.Context(), w, dad, apitest.PDFWithText("Brot 3.50")):
+		if status != 200 {
+			t.Error(status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the good PDF waits behind those that left")
+	}
+	if rowCount(w, "receipt_reads") != 1 || rowCount(w, "attachments") != 1 || fake.calls() != 1 {
+		t.Error(rowCount(w, "receipt_reads"), rowCount(w, "attachments"), fake.calls())
+	}
+}
+
+// One limit for preparing a file, waiting for the PDF tool included: it says the file can't be read, and nothing is
+// stored or counted.
+func TestPreparingAReceiptHasOneTimeLimit(t *testing.T) {
+	w, fake := aiWorld(t, func(deps *api.Deps) { deps.ReceiptTimeout = 500 * time.Millisecond })
+	mum, dad := w.Register("mum", "PARENT").Headers, w.Register("dad", "PARENT").Headers
+	starts := slowPDFs(t)
+	toolLimit(t, 20*time.Second)
+	first := make(chan *apitest.Response, 1)
+	go func() { first <- readFile(w, mum, "beleg.pdf", apitest.PDFWithText("SLOW")) }()
+	waitFor(t, "the slow tool", func() bool { return starts() == 1 })
+	// Waits for the first one's tool, and gives up at its own limit or takes its place
+	second := make(chan *apitest.Response, 1)
+	go func() { second <- readFile(w, dad, "beleg.pdf", apitest.PDFWithText("SLOW")) }()
+	for _, done := range []chan *apitest.Response{first, second} {
+		select {
+		case r := <-done:
+			detail(t, r, 400, "This file can't be read")
+		case <-time.After(5 * time.Second):
+			t.Fatal("no limit")
+		}
+	}
+	if fake.calls() != 0 || rowCount(w, "receipt_reads") != 0 || rowCount(w, "attachments") != 0 {
+		t.Error(fake.calls(), rowCount(w, "receipt_reads"), rowCount(w, "attachments"))
+	}
+}
+
+// A good PDF is read soon after several bad ones whose senders left.
+func TestAGoodPDFAfterBadOnesWhoseSendersLeft(t *testing.T) {
+	w, fake := aiWorld(t)
+	mum := w.Register("mum", "PARENT").Headers
+	fake.answer = oneLine
+	slowPDFs(t)
+	toolLimit(t, 20*time.Second)
+	var slow []<-chan int
+	for range 8 {
+		ctx, hangUp := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer hangUp()
+		slow = append(slow, sendReceipt(t, ctx, w, mum, apitest.PDFWithText("SLOW")))
+	}
+	start := time.Now()
+	select {
+	case status := <-sendReceipt(t, t.Context(), w, mum, apitest.PDFWithText("Brot 3.50")):
+		if status != 200 {
+			t.Error(status)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("waited", time.Since(start))
+	}
+	for _, done := range slow {
+		<-done
+	}
+}
