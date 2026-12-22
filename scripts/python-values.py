@@ -38,6 +38,9 @@ from python_multipart.multipart import parse_options_header  # noqa: E402
 from app import bank_csv, crud, database, emails, emails_api, finance, i18n, messages, models, money, names  # noqa: E402
 from app import privacy, reports  # noqa: E402
 from app import attachments, categories_api, ibans, receipt_ai, rule_presets, schemas  # noqa: E402
+from app import items as item_rules, month_check, reconcile  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
 
 TABLES = {}
 
@@ -775,6 +778,203 @@ def drafts():
     rng = random.Random(17)
     values = [0.0, -0.0, 4.0, 3.5, 83.4, -2.0, 0.01, 1e-05, 1e16, 123456789.12, *amounts_like(rng, 20)]
     return {"drafts": found, "numbers": [{"in": v, "text": json.dumps(v)} for v in values]}
+
+
+def empty_session():
+    """A database of its own, in memory, with the app's schema."""
+    engine = create_engine("sqlite://")
+    models.Base.metadata.create_all(engine)
+    return Session(engine, autoflush=False)
+
+
+STORED = "%Y-%m-%d %H:%M:%S.%f"
+# Moments around the ends of Swiss days and months, summer and winter time, and equal ones
+MOMENTS = [
+    "2026-03-28 22:59:59.000000", "2026-03-28 23:00:00.000000", "2026-03-31 21:59:59.999999",
+    "2026-03-31 22:00:00.000000", "2026-04-02 12:00:00.000000", "2026-04-02 12:00:00.000000",
+    "2026-10-24 22:00:00.000000", "2026-10-31 22:59:59.000000", "2026-10-31 23:00:00.000000",
+    "2026-09-01 12:00:00.000000", "2026-09-03 12:00:00.000000", "2026-09-08 12:00:00.000000",
+    "2026-08-02 12:00:00.000000", "2026-08-31 12:00:00.000000",
+]
+DAYS = ["2026-03-29", "2026-04-01", "2026-09-01", "2026-09-02", "2026-09-04", "2026-09-10", "2026-10-31", "2026-11-01"]
+SMALL = [-1000, -1001, -999, -900, -1100, -1101, -8430, -8500, -30, -10, -20, 1000, 1001, 2000, 0, -4200]
+
+
+def ledger(rng, account_type, lines):
+    """One account's bookings and bank lines, and what reconcile.py and month_check.py say about them."""
+    db = empty_session()
+    user = models.User(id="u", username="Muster", role=models.UserRole.PARENT)
+    account = models.Account(id="a", user_id="u", name="Bank", type=account_type)
+    db.add_all([user, account, models.Category(id="c", name="Essen", type=models.CategoryType.EXPENSE)])
+    db.flush()
+    bookings, rows = [], []
+    for n in range(rng.randrange(3, 22)):
+        booking = {
+            "id": f"t{n:02d}",
+            "amount": rng.choice(SMALL),
+            "date": rng.choice(MOMENTS),
+            "reference": rng.choice([None, None, "month-check:2026-03", "month-check:2026-09", "x"]),
+            "receipt_expected": rng.random() < 0.2,
+            "difference": rng.choice([None, None, None, 100, 101, -250, 90, -101]),
+            "difference_accepted": rng.random() < 0.3,
+            "items": [rng.choice([100, 250, 999, -50])] if rng.random() < 0.15 else [],
+            "files": 1 if rng.random() < 0.15 else 0,
+        }
+        bookings.append(booking)
+        t = models.Transaction(
+            id=booking["id"], account_id="a", category_id="c", amount=booking["amount"] / 100,
+            date=datetime.strptime(booking["date"], STORED), reference=booking["reference"],
+            receipt_expected=booking["receipt_expected"], difference_accepted=booking["difference_accepted"],
+            difference=None if booking["difference"] is None else booking["difference"] / 100,
+        )
+        db.add(t)
+        for i, cents in enumerate(booking["items"]):
+            db.add(models.TransactionItem(transaction_id=t.id, position=i, name="x", amount=cents / 100, category_id="c"))
+        for i in range(booking["files"]):
+            db.add(models.Attachment(id=f"f{n}-{i}", transaction_id=t.id, filename="f", content_type="x", size=1, sha256="0"))
+    db.flush()
+    for n in range(lines):
+        booking = rng.choice([None, *bookings, *bookings])
+        row = {
+            "id": f"r{n:02d}",
+            "transaction": booking and booking["id"],
+            # Mostly the booking's own amount, or a part of it
+            "amount": rng.choice([booking["amount"]] * 3 + [booking["amount"] // 2, booking["amount"] - 50])
+            if booking
+            else rng.choice(SMALL),
+            "booked_on": rng.choice(DAYS),
+        }
+        rows.append(row)
+        db.add(models.BankRow(
+            id=row["id"], account_id="a", transaction_id=row["transaction"], amount=row["amount"] / 100,
+            booked_on=date.fromisoformat(row["booked_on"]), text="x", reference=row["id"],
+        ))
+    db.commit()
+
+    def ids(found):
+        return [t.id for t in found]
+
+    page = crud.get_transactions(db, "a", skip=0, limit=None)
+    case = {
+        "type": account_type.value,
+        "bookings": bookings,
+        "rows": rows,
+        "page": ids(page),
+        "page_2_3": ids(crud.get_transactions(db, "a", skip=2, limit=3)),
+        "states": {t.id: [t.state, reconcile.is_open(t.state)] for t in reconcile.annotate(db, page)},
+        "summary": reconcile.summary(db, account),
+        "months": sorted(month_check.months(db, account).values(), key=lambda m: m["month"]),
+        "candidates": [],
+        "payments": [],
+    }
+    for _ in range(8):
+        day, amount = rng.choice(DAYS + [None]), rng.choice(SMALL) / 100
+        exclude = rng.sample(ids(page), rng.choice([0, 0, 2]))
+        found = reconcile.candidates_for_line(db, account, day and date.fromisoformat(day), amount, set(exclude))
+        case["candidates"].append({"day": day, "amount": amount, "exclude": exclude, "ids": ids(found)})
+    for _ in range(8):
+        day, total = rng.choice(DAYS), -rng.choice(SMALL) / 100
+        found = reconcile.payments_for_receipt(db, account, date.fromisoformat(day), total)
+        case["payments"].append({"day": day, "total": total, "ids": ids(found)})
+    db.close()
+    return case
+
+
+def fit_case(rng, items, lines):
+    """A booking with these items and bank lines, after reconcile.fit."""
+    db = empty_session()
+    amount = -sum(items) if items else rng.choice(SMALL)
+    t = models.Transaction(id="t", account_id="a", category_id="c", amount=amount / 100, date=datetime(2026, 9, 1))
+    t.items = [models.TransactionItem(position=i, name="x", amount=c / 100, category_id="c") for i, c in enumerate(items)]
+    t.bank_rows = [
+        models.BankRow(account_id="a", amount=c / 100, booked_on=date(2026, 9, 1), text="x", reference=str(i))
+        for i, c in enumerate(lines)
+    ]
+    db.add(t)
+    db.flush()
+    reconcile.fit(db, t)
+    db.flush()
+    case = {
+        "amount": amount, "items": items, "lines": lines, "fitted": round(t.amount * 100),
+        "difference": None if t.difference is None else round(t.difference * 100),
+        "added": [[i.position, i.name, round(i.amount * 100), i.category_id] for i in t.items[len(items):]],
+    }
+    db.close()
+    return case
+
+
+def apply_case(amounts, categories):
+    """items.apply: the booking's amount and main category, or the refusal."""
+    db = empty_session()
+    user = models.User(id="u", username="Muster", role=models.UserRole.PARENT)
+    db.add(user)
+    for c in sorted(set(categories)):
+        db.add(models.Category(id=c, name=c, type=models.CategoryType.EXPENSE))
+    db.flush()
+    t = models.Transaction()
+    lines = [schemas.ItemIn(name="x", amount=a, category_id=c) for a, c in zip(amounts, categories)]
+    case = {"amounts": amounts, "categories": categories}
+    try:
+        item_rules.apply(db, user, t, lines)
+        case.update(total=round(t.amount * 100), main=t.category_id, items=[round(i.amount * 100) for i in t.items])
+    except HTTPException as error:
+        case.update(refused=error.detail)
+    db.close()
+    return case
+
+
+@table("reconcile/testdata/ledger.json")
+def reconciliation():
+    """States, open points, candidates, payments, the month check, fit and the items' total, on invented accounts."""
+    rng = random.Random(23)
+    types = [models.AccountType.BANK, models.AccountType.SAVINGS, models.AccountType.CLEARING, models.AccountType.CASH]
+    ledgers = [ledger(rng, rng.choice(types[:2]), rng.randrange(1, 12)) for _ in range(30)]
+    ledgers += [ledger(rng, types[n % 4], 0 if n < 4 else 3) for n in range(8)]
+    fits = []
+    for _ in range(80):
+        items = [rng.choice([5000, 3340, 3430, 8600, 8000, 100, -200, 5, 333]) for _ in range(rng.randrange(0, 4))]
+        if items and sum(items) <= 0:
+            items = [100]
+        lines = [rng.choice([-8430, -8500, -8530, -30, -100, -929, -1029, -1100, 2000, -4215]) for _ in range(rng.randrange(0, 3))]
+        fits.append(fit_case(rng, items, lines))
+    applies = [
+        apply_case([0.1, 0.2, 0.3], ["a", "a", "b"]),
+        apply_case([0.3, 0.1, 0.2], ["b", "a", "a"]),
+        apply_case([5.0, 5.0], ["b", "a"]),
+        apply_case([2.675, 1.005, -0.125], ["a", "b", "c"]),
+        apply_case([1.0, -1.0], ["a", "b"]),
+        apply_case([0.001, 0.004], ["a", "b"]),
+    ]
+    for _ in range(60):
+        count = rng.randrange(1, 7)
+        amounts = [rng.choice([0.1, 0.2, 0.3, 1.005, 2.675, -0.5, 10.0, 0.0, 1 / 3, 79.9, 3.5]) for _ in range(count)]
+        applies.append(apply_case(amounts, [rng.choice("abc") for _ in range(count)]))
+    return {"ledgers": ledgers, "fits": fits, "items": applies}
+
+
+@table("api/testdata/datetimes.json")
+def datetimes():
+    """What pydantic takes for a booking's date, and how it is stored (numbers, its timestamps, are not taken by Go)."""
+    texts = [
+        "2025-08-03", "2025-08-03T10:00", "2025-08-03 10:00:01", "2025-08-03T10:00:01.1Z",
+        "2025-08-03T10:00:01.123456789Z", "2025-08-03t10:00:00z", "2025-08-03_10:00:00", "2025-08-03T10:00:00+0130",
+        "2025-08-03T10:00:00+01:00", "2025-01-01T00:30:00+01:00", "2025-08-03T10:00:00-00:00",
+        "2025-08-03T10:00:00−01:00", "2025-08-03T10:00:00,5", "2025-08-03T23:59:59.999999-23:59",
+        "2025-08-03T10:00:00+01", "2025-08-03T10:00:00 +01:00", "2025-08-03Z", " 2025-08-03", "2025-08-03 ",
+        "2025-08-03T24:00:00", "2025-08-03T10", "2025-02-29", "2024-02-29", "0000-01-01", "0001-01-01T00:00:00+01:00",
+        "9999-12-31T23:00:00-02:00", "2025-08-03T10:00:60", "2025-08-03T10:60", "2025-08-03T10:00:00+24:00",
+        "2025-08-03T10:00:00.Z", "2025-8-3", "2025/08/03", "tomorrow", "", "2025-08-03T10:00:00ZZ",
+    ]
+    adapter = TypeAdapter(datetime)
+    cases = []
+    for text in texts:
+        try:
+            moment = crud.to_naive_utc(adapter.validate_python(text))
+            stored = f"{moment.year:04d}" + moment.strftime("-%m-%d %H:%M:%S.%f")
+        except (ValueError, OverflowError):
+            stored = None
+        cases.append({"in": text, "stored": stored})
+    return {"cases": cases}
 
 
 def main(wanted):

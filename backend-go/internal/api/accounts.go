@@ -18,6 +18,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/money"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/privacy"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pytext"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/reconcile"
 )
 
 // Account is schemas.Account.
@@ -28,7 +29,7 @@ type Account struct {
 	ID      string  `json:"id"`
 	UserID  string  `json:"user_id"`
 	Balance float64 `json:"balance"`
-	// OpenPoints and NotConfirmed are the reconciliation's (reconcile.summary), which GET /accounts fills
+	// OpenPoints and NotConfirmed are the reconciliation's (reconcile.summary), which only GET /accounts fills
 	OpenPoints   int     `json:"open_points"`
 	NotConfirmed float64 `json:"not_confirmed"`
 }
@@ -90,20 +91,25 @@ func (s *server) accountRoutes() {
 // getAccounts lists the accounts the person may see: their own, the other parents' shared ones, children's without
 // privacy.
 func (s *server) getAccounts(ctx context.Context, _ *struct{}) (*struct{ Body []Account }, error) {
-	tx := q.New(s.DB)
-	rows, err := privacy.AccessibleAccounts(ctx, tx, auth.From(ctx))
-	if err != nil {
-		return nil, err
-	}
 	out := &struct{ Body []Account }{}
-	for _, row := range rows {
-		account, err := accountOf(ctx, tx, row)
+	err := db.InTx(ctx, s.DB, func(tx *q.Queries) error {
+		rows, err := privacy.AccessibleAccounts(ctx, tx, auth.From(ctx))
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out.Body = append(out.Body, account)
-	}
-	return out, nil
+		for _, row := range rows {
+			account, err := accountOf(ctx, tx, row)
+			if err != nil {
+				return err
+			}
+			if account.OpenPoints, account.NotConfirmed, err = reconcile.Summary(ctx, tx, row); err != nil {
+				return err
+			}
+			out.Body = append(out.Body, account)
+		}
+		return nil
+	})
+	return out, err
 }
 
 func (s *server) createAccount(ctx context.Context, in *struct{ Body AccountCreate }) (*accountBody, error) {

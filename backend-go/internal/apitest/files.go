@@ -91,8 +91,8 @@ func (w *World) AgeFiles(by time.Duration) {
 	}
 }
 
-// Booking inserts a booking of the account straight into the database, for tests that need one before the routes of
-// bookings are there; returns its id.
+// Booking inserts a booking of the account straight into the database, for tests that only need one to exist; returns
+// its id.
 func (w *World) Booking(accountID string) string {
 	w.T.Helper()
 	id := db.NewID()

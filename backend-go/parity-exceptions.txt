@@ -22,3 +22,7 @@ tests/test_article_suggestions.py::test_migration_0022  Alembic migration 0022
 
 # Two Python files have a test of this name
 tests/test_system_category_names.py::test_both_names_are_reserved = TestBothNamesOfALockedCategoryAreReserved
+tests/test_bank_rows.py::test_migration_0013  Alembic migration 0013
+
+# Two Python files have a test_errors
+tests/test_month_check.py::TestBook::test_errors = TestMonthCheckErrors
