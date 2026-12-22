@@ -305,8 +305,11 @@ func squeezed(part string) string {
 	for _, match := range squeezedMail.FindAllStringIndex(text, -1) {
 		add(match[0], match[1], "[E-Mail]", anywhere)
 	}
+	// The checksum too: "CH" and a post code before a longer text have the shape of one
 	for _, match := range squeezedSwiss.FindAllStringIndex(text, -1) {
-		add(match[0], match[1], "[IBAN]", startsWord)
+		if isIBAN(strings.ToUpper(text[match[0]:match[1]])) {
+			add(match[0], match[1], "[IBAN]", startsWord)
+		}
 	}
 	for _, match := range ibanStart.FindAllStringIndex(text, -1) {
 		last := match[0] + ibanLengths[text[match[0]:match[0]+2]]
@@ -348,7 +351,8 @@ func squeezed(part string) string {
 	return part
 }
 
-// withoutColumns takes out every header that stands in the middle of a line, with its value up to the next column.
+// withoutColumns takes out every header that stands in the middle of a line, with its value up to the next column,
+// but for whole dates and amounts.
 func withoutColumns(line string) string {
 	var out strings.Builder
 	for {
@@ -365,11 +369,24 @@ func withoutColumns(line string) string {
 			continue
 		}
 		line = line[found[3]:]
-		if end := columnEnd.FindStringIndex(line); end != nil {
-			line = line[end[0]:]
-		} else {
-			line = ""
+		end := len(line)
+		if next := columnEnd.FindStringIndex(line); next != nil {
+			end = next[0]
 		}
+		// The name goes; whole dates and amounts behind it stay, as in the second pass
+		kept, after := false, 0
+		for _, word := range token.FindAllStringIndex(line[:end], -1) {
+			if amountOrDate.MatchString(line[word[0]:word[1]]) {
+				if kept {
+					// The blanks right before it, not the words left out
+					blanks := line[after:word[0]]
+					out.WriteString(blanks[len(strings.TrimRightFunc(blanks, unicode.IsSpace)):])
+				}
+				out.WriteString(line[word[0]:word[1]])
+				kept, after = true, word[1]
+			}
+		}
+		line = line[end:]
 	}
 }
 

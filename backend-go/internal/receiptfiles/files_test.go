@@ -579,9 +579,29 @@ func TestOrdinaryBillLinesAreLeftAlone(t *testing.T) {
 		"Coop@home Lieferung   9.90",
 		"Lieferung Shop @ Bahnhof   9.90",
 		"Hosting web@pack 12 Mt   99.00",
+		// "CH" and a post code are no Swiss account number: its check digits are wrong
+		"CH 3000 Bern Muster Moebel AG",
+		"Musterstrasse 1 CH 4051 Basel Switzerland VAT included",
+		"Muster Garten GmbH CH 8400 Winterthur Filiale Nord",
 	} {
 		if got := receiptfiles.WithoutPersonal(line, true); got != line {
 			t.Errorf("%q: got %q", line, got)
+		}
+	}
+}
+
+// In the middle of a line, the name after "an:" or "von:" goes, but whole dates and amounts behind it stay.
+func TestDatesAndAmountsStayBehindAHeaderInALine(t *testing.T) {
+	for line, want := range map[string]string{
+		"Zahlung an: Muster AG 12.10.2026 99.50":  "Zahlung 12.10.2026 99.50",
+		"Gutschrift von: Max Muster   12.50":      "Gutschrift    12.50",
+		"Zahlung an: Muster AG 99.50 Bern":        "Zahlung 99.50",
+		"Lieferung an: Filiale Bern   Menge 3":    "Lieferung    Menge 3",
+		"Kauf an: Muster AG\t2026-10-12 1'234.50": "Kauf \t2026-10-12 1'234.50",
+		"Rabatt von: Muster 5.- bis 31.12.2026 x": "Rabatt 5.- 31.12.2026",
+	} {
+		if got := receiptfiles.WithoutPersonal(line, true); got != want {
+			t.Errorf("%q: got %q, want %q", line, got, want)
 		}
 	}
 }
