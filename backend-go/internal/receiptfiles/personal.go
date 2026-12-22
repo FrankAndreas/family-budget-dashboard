@@ -6,6 +6,7 @@ package receiptfiles
 // Python's patterns know letters like Ü as letters in \w and \b; Go's don't, so the word borders are asked by hand.
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strings"
@@ -89,6 +90,11 @@ func withoutPhones(text string, starts []phoneStart) string {
 }
 
 const (
+	// A line of a layout longer than this, in characters, is left out
+	maxLine = 10_000
+	// With more letters than this standing alone, a part's letters are taken to be set apart
+	looseLetters = 3
+
 	gap   = `[\t\p{Zs}]*`
 	space = `[ \x{a0}]?`
 )
@@ -114,18 +120,56 @@ var (
 		`\p{Nd}{1,2}\.\p{Nd}{1,2}\.(?:\p{Nd}{4}|\p{Nd}{2})?|\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2})$`)
 	// A header and its value, unless the value is a date or an amount
 	squeezedHeader = regexp.MustCompile(`(?i)^[>|]*(?:` + strings.ReplaceAll(headerWords, " ", "") + `):\P{Nd}`)
-	squeezedPhone  = regexp.MustCompile(`(?:\+41|0041|0)\p{Nd}{9}`)
-	// A number whose digits stand anywhere apart in a line: wide word spacing cuts even "079" in two columns
-	strewnPhone = regexp.MustCompile(`(?:\+` + gap + `4` + gap + `1|0` + gap + `0` + gap + `4` + gap + `1|0)(?:` + gap + `\p{Nd}){9}`)
-	// What follows a match that is only the start of a longer number or of an amount
+	// A number whose digits stand anywhere apart in a line: wide word spacing cuts even "079" in two columns. A Swiss
+	// area code is 0, then 2 to 9, then 1 to 9, so rows of small figures aren't taken for one.
+	strewnPhone = regexp.MustCompile(`(?:` + strings.Join([]string{
+		`\+` + gap + `4` + gap + `1(?:` + gap + `\p{Nd}){9}`,
+		`0` + gap + `0` + gap + `4` + gap + `1(?:` + gap + `\p{Nd}){9}`,
+		`0` + gap + `[2-9]` + gap + `[1-9](?:` + gap + `\p{Nd}){7}`,
+	}, `|`) + `)`)
+	// What follows a match that is only the start of a longer number or of an amount. Only a number that starts with a
+	// plain 0 can be one: "+41" and "0041" are a phone's, also where a post code stands right against it
 	numberGoesOn  = regexp.MustCompile(`^(?:\p{Nd}|[.,'’]\p{Nd})`)
-	squeezedIBANs = []*regexp.Regexp{
-		regexp.MustCompile(`(?i)(?:CH|LI)\p{Nd}{2}[0-9A-Z]{17}`),
-		regexp.MustCompile(`[A-Z]{2}\p{Nd}{2}[0-9A-Z]{10,30}`),
-	}
-	// What may follow the "@" of a price ("3 @ 1.50", "@ CHF 0.50"); any other "@" that is left belongs to an address
-	price = regexp.MustCompile(`^\s*(?:$|\p{Nd}|CHF|Fr\.|EUR)`)
+	squeezedPhone = regexp.MustCompile(`(?:(?:\+41|0041)\p{Nd}{9}|0[2-9][1-9]\p{Nd}{7})`)
+	squeezedSwiss = regexp.MustCompile(`(?i)(?:CH|LI)\p{Nd}{2}[0-9A-Z]{17}`)
+	// Where another country's IBAN may start; isIBAN decides
+	ibanStart = regexp.MustCompile(`[A-Z]{2}[0-9]{2}`)
+	// The address needs letters at its end (".ch"): "2@CHF4.50" and "@4.90/kg" are prices
+	squeezedMail = regexp.MustCompile(`[` + wordChars + `.+-]+@[` + wordChars + `-]+(?:\.[` + wordChars + `-]+)*\.\p{L}{2,}`)
+	// What may follow the "@" of a price ("3 @ 1.50", "@ CHF 0.50")
+	price = regexp.MustCompile(`^\s*(?:$|\p{Nd}|CHF|S?Fr\.?(?:\s|$)|EUR|€|\$|£|je(?:\s|$))`)
 )
+
+// ibanLengths is how long each country's account numbers are (ISO 13616).
+var ibanLengths = map[string]int{
+	"AD": 24, "AE": 23, "AL": 28, "AT": 20, "AZ": 28, "BA": 20, "BE": 16, "BG": 22, "BH": 22, "BR": 29, "BY": 28,
+	"CH": 21, "CR": 22, "CY": 28, "CZ": 24, "DE": 22, "DK": 18, "DO": 28, "EE": 20, "EG": 29, "ES": 24, "FI": 18,
+	"FO": 18, "FR": 27, "GB": 22, "GE": 22, "GI": 23, "GL": 18, "GR": 27, "GT": 28, "HR": 21, "HU": 28, "IE": 22,
+	"IL": 23, "IQ": 23, "IS": 26, "IT": 27, "JO": 30, "KW": 30, "KZ": 20, "LB": 28, "LC": 32, "LI": 21, "LT": 20,
+	"LU": 20, "LV": 21, "MC": 27, "MD": 24, "ME": 22, "MK": 19, "MR": 27, "MT": 31, "MU": 30, "NL": 18, "NO": 15,
+	"PK": 24, "PL": 28, "PS": 29, "PT": 25, "QA": 29, "RO": 24, "RS": 22, "SA": 24, "SC": 31, "SE": 24, "SI": 19,
+	"SK": 24, "SM": 27, "ST": 25, "SV": 28, "TL": 23, "TN": 24, "TR": 26, "UA": 29, "VA": 22, "VG": 24, "XK": 20,
+}
+
+// isIBAN says whether s is an account number: its country's length, and its check digits are right (ISO 7064). Where
+// words are joined, the shape alone would take article numbers and dates for one.
+func isIBAN(s string) bool {
+	if len(s) < 4 || len(s) != ibanLengths[s[:2]] {
+		return false
+	}
+	rest := 0
+	for _, c := range []byte(s[4:] + s[:4]) {
+		switch {
+		case c >= '0' && c <= '9':
+			rest = (rest*10 + int(c-'0')) % 97
+		case c >= 'A' && c <= 'Z':
+			rest = (rest*100 + int(c-'A') + 10) % 97
+		default:
+			return false
+		}
+	}
+	return rest == 1
+}
 
 func digits(s string) (n int) {
 	for _, r := range s {
@@ -195,7 +239,7 @@ func withoutStrewnPhones(line string) string {
 	for _, found := range strewnPhone.FindAllStringIndex(line, -1) {
 		before, _ := utf8.DecodeLastRuneInString(line[:found[0]])
 		if unicode.IsDigit(before) || before == '.' && line[found[0]] == '0' && digitBefore(line[:found[0]-1]) ||
-			numberGoesOn.MatchString(line[found[1]:]) {
+			!withCountry(line[found[0]:found[1]]) && numberGoesOn.MatchString(line[found[1]:]) {
 			continue
 		}
 		out.WriteString(line[done:found[0]])
@@ -204,6 +248,12 @@ func withoutStrewnPhones(line string) string {
 	}
 	out.WriteString(line[done:])
 	return out.String()
+}
+
+// withCountry says whether a number, as it stands on the page, begins with Switzerland's +41 or 0041.
+func withCountry(number string) bool {
+	digits := strings.Join(strings.Fields(number), "")
+	return strings.HasPrefix(digits, "+41") || strings.HasPrefix(digits, "0041")
 }
 
 func digitBefore(s string) bool {
@@ -222,7 +272,7 @@ func squeezed(part string) string {
 	var at []int
 	letters := 0
 	for _, word := range words {
-		if utf8.RuneCountInString(part[word[0]:word[1]]) == 1 {
+		if r, size := utf8.DecodeRuneInString(part[word[0]:word[1]]); size == word[1]-word[0] && unicode.IsLetter(r) {
 			letters++
 		}
 		for i := word[0]; i < word[1]; i++ {
@@ -238,25 +288,39 @@ func squeezed(part string) string {
 	put := make([]string, len(part))
 	end := make([]int, len(part))
 	taken := make([]bool, len(part))
-	look := func(pattern *regexp.Regexp, name string, fits func(from, to int) bool) {
-		for _, match := range pattern.FindAllStringIndex(text, -1) {
-			from, to := at[match[0]], at[match[1]-1]+1
-			// Those of one pattern don't overlap, so no byte is looked at more than once per pattern
-			if fits(from, to) && !slices.Contains(taken[from:to], true) {
-				put[from], end[from] = name, to
-				for i := from; i < to; i++ {
-					taken[i] = true
-				}
+	// add takes the match text[first:last], unless it overlaps one taken or doesn't fit where it stands in the part
+	add := func(first, last int, name string, fits func(from, to int) bool) {
+		from, to := at[first], at[last-1]+1
+		// Matches of one kind don't overlap, so no byte is looked at more than once per kind
+		if fits(from, to) && !slices.Contains(taken[from:to], true) {
+			put[from], end[from] = name, to
+			for i := from; i < to; i++ {
+				taken[i] = true
 			}
 		}
 	}
-	look(mailAddress, "[E-Mail]", func(int, int) bool { return true })
-	for _, iban := range squeezedIBANs {
-		// Not out of the middle of a word
-		look(iban, "[IBAN]", func(from, to int) bool { return !wordBefore(part, from) && digits(part[from:to]) >= 10 })
+	anywhere := func(int, int) bool { return true }
+	// Not out of the middle of a word
+	startsWord := func(from, _ int) bool { return !wordBefore(part, from) }
+	for _, match := range squeezedMail.FindAllStringIndex(text, -1) {
+		add(match[0], match[1], "[E-Mail]", anywhere)
+	}
+	for _, match := range squeezedSwiss.FindAllStringIndex(text, -1) {
+		add(match[0], match[1], "[IBAN]", startsWord)
+	}
+	for _, match := range ibanStart.FindAllStringIndex(text, -1) {
+		last := match[0] + ibanLengths[text[match[0]:match[0]+2]]
+		if last > match[0] && last <= len(text) && isIBAN(text[match[0]:last]) {
+			add(match[0], last, "[IBAN]", startsWord)
+		}
 	}
 	// Not out of the middle of a number
-	look(squeezedPhone, "[Tel.]", func(from, _ int) bool { return !digitBefore(part[:from]) })
+	for _, match := range squeezedPhone.FindAllStringIndex(text, -1) {
+		add(match[0], match[1], "[Tel.]", func(from, to int) bool {
+			return !digitBefore(part[:from]) &&
+				(withCountry(part[from:to]) || !numberGoesOn.MatchString(part[to:]))
+		})
+	}
 	var out strings.Builder
 	for i := 0; i < len(part); {
 		if end[i] > 0 {
@@ -268,8 +332,12 @@ func squeezed(part string) string {
 		i++
 	}
 	part = out.String()
-	// What is left of an address beside what was found, here or by the first pass, goes with it
-	if letters >= 3 && strings.Contains(part, "[E-Mail]") {
+	// Letters stand loose: what is left of an address beside what was found, here or by the first pass, goes with it,
+	// and so does an "@" that is no price's
+	if letters <= looseLetters {
+		return part
+	}
+	if strings.Contains(part, "[E-Mail]") {
 		return "[E-Mail]"
 	}
 	for i, after := range strings.Split(part, "@") {
@@ -309,16 +377,35 @@ func withoutColumns(line string) string {
 // text of a PDF, whose columns stand side by side: there also IBANs go, numbers with wide gaps and headers in the middle
 // of a line, and what letters set apart hide (setApart), more than Python takes out (spec: privacy before completeness).
 func WithoutPersonal(text string, layout bool) string {
+	out, _ := withoutPersonal(context.Background(), text, layout)
+	return out
+}
+
+// withoutPersonal is WithoutPersonal that stops between the lines of a layout once ctx has ended.
+func withoutPersonal(ctx context.Context, text string, layout bool) (string, error) {
+	if layout {
+		// A line no receipt has, and which would cost much memory to look through, is left out: not sent unfiltered
+		lines := strings.Split(text, "\n")
+		for i, line := range lines {
+			if utf8.RuneCountInString(line) > maxLine {
+				lines[i] = ""
+			}
+		}
+		text = strings.Join(lines, "\n")
+	}
 	text = headerLine.ReplaceAllString(text, "")
 	text = mailAddress.ReplaceAllString(text, "[E-Mail]")
 	if !layout {
-		return withoutPhones(text, phonesOfMails)
+		return withoutPhones(text, phonesOfMails), ctx.Err()
 	}
 	// Numbers first: a header's column would take the start of one and leave its end
 	text = withoutPhones(withoutIBANs(text), phonesOfLayout)
 	lines := strings.Split(text, "\n")
 	for i := range lines {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
 		lines[i] = withoutStrewnPhones(setApart(withoutColumns(lines[i])))
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(lines, "\n"), nil
 }

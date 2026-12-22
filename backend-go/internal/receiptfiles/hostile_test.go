@@ -49,7 +49,9 @@ func TestHostileMails(t *testing.T) {
 	}
 	// The layout of a PDF's text has the rules that search within a line
 	for _, repeated := range []string{"  an: x", "CH", "00 ", "0" + strings.Repeat(" ", 1000), "AB12 3456 ", "a@b.ch ", "079 123 45 67 ", "CH93 0076 2011 6238 5295 7 ", "0 1 ", "von: ", "1.50 x   "} {
-		text := strings.Repeat(repeated, size/len(repeated))
+		// Lines just short of those that are left out unread
+		line := strings.Repeat(repeated, 9900/len(repeated)) + "\n"
+		text := strings.Repeat(line, size/len(line))
 		started := time.Now()
 		receiptfiles.WithoutPersonal(text, true)
 		if took := time.Since(started); took > 20*time.Second {
