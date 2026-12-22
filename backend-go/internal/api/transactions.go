@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -26,27 +25,6 @@ import (
 type transactionBody struct{ Body TransactionOut }
 
 type transactionsBody struct{ Body []TransactionOut }
-
-// boolQuery is pydantic's bool of a query parameter, false when not sent.
-func boolQuery(name, value string) (bool, error) {
-	switch strings.ToLower(value) {
-	case "", "0", "off", "f", "false", "n", "no":
-		return false, nil
-	case "1", "on", "t", "true", "y", "yes":
-		return true, nil
-	}
-	return false, huma.Error422UnprocessableEntity("validation failed",
-		&huma.ErrorDetail{Location: "query." + name, Message: "Input should be a valid boolean"})
-}
-
-// booleanParameter describes a parameter read with boolQuery as the boolean it is: in the document only.
-func (s *server) booleanParameter(path, name string) {
-	for _, p := range s.api.OpenAPI().Paths[path].Get.Parameters {
-		if p.Name == name {
-			p.Schema = &huma.Schema{Type: huma.TypeBoolean, Default: false}
-		}
-	}
-}
 
 // annotated are the bookings with their states, as answered.
 func annotated(ctx context.Context, tx *q.Queries, rows []q.Transaction) ([]TransactionOut, error) {
@@ -113,7 +91,9 @@ func (s *server) transactionRoutes() {
 	const list, all, one = "/api/v1/accounts/{account_id}/transactions", "/api/v1/transactions",
 		"/api/v1/transactions/{transaction_id}"
 	huma.Register(s.api, s.loggedIn("get_transactions", http.MethodGet, list), s.getTransactions)
-	s.booleanParameter(list, "open")
+	s.describeParameter(list, "open", &huma.Schema{Type: huma.TypeBoolean, Default: false})
+	s.describeParameter(list, "skip", &huma.Schema{Type: huma.TypeInteger, Format: "int64", Default: 0})
+	s.describeParameter(list, "limit", &huma.Schema{Type: huma.TypeInteger, Format: "int64", Default: 100})
 	huma.Register(s.api, s.loggedIn("get_transaction", http.MethodGet, one), s.getTransaction)
 	huma.Register(s.api, s.loggedIn("create_transaction", http.MethodPost, all),
 		func(ctx context.Context, in *struct{ Body TransactionCreate }) (*transactionBody, error) {
@@ -137,11 +117,20 @@ func (s *server) transactionRoutes() {
 
 func (s *server) getTransactions(ctx context.Context, in *struct {
 	AccountID string `path:"account_id"`
-	Skip      int64  `query:"skip" default:"0"`
-	Limit     int64  `query:"limit" default:"100"`
+	Skip      string `query:"skip"`
+	Limit     string `query:"limit"`
 	Open      string `query:"open"`
+	rawQuery
 }) (*transactionsBody, error) {
-	open, err := boolQuery("open", in.Open)
+	skip, err := in.integer("skip", 0)
+	if err != nil {
+		return nil, err
+	}
+	limit, err := in.integer("limit", 100)
+	if err != nil {
+		return nil, err
+	}
+	open, err := in.boolean("open")
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +141,7 @@ func (s *server) getTransactions(ctx context.Context, in *struct {
 			return err
 		}
 		page := q.TransactionsPageParams{
-			AccountID: sql.NullString{String: in.AccountID, Valid: true}, Limit: in.Limit, Offset: in.Skip,
+			AccountID: sql.NullString{String: in.AccountID, Valid: true}, Limit: limit, Offset: skip,
 		}
 		if open {
 			// All open points, however old: they are what is left to do

@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/amounts"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/auth"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/q"
@@ -121,7 +122,7 @@ func (s *server) createAccount(ctx context.Context, in *struct{ Body AccountCrea
 		return nil, noAccounts(ctx)
 	}
 	if account.Type == "" {
-		account.Type = "BANK"
+		account.Type = amounts.Bank
 	}
 	out := &accountBody{}
 	err := s.write(ctx, func(ctx context.Context, tx *q.Queries) error {

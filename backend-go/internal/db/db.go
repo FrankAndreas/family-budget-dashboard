@@ -22,6 +22,9 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/q"
 )
 
+// Chunk is the most ids of one query with a list of them (SQLite takes 32766 variables).
+const Chunk = 500
+
 // Head is the schema version this backend works on (in the table alembic_version, named by the tool that began it).
 const Head = "0024"
 

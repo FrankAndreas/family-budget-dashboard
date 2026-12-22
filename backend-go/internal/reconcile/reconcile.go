@@ -14,6 +14,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/amounts"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/q"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/stored"
@@ -28,8 +29,6 @@ const (
 	Tolerance = 1.00
 	// A booking without a bank row is "no payment found" once a statement reaches this many days past its date
 	noPaymentDays = 7
-	// The most ids of one query (SQLite takes 32766 variables)
-	chunk = 500
 )
 
 // The confirmations of a booking.
@@ -64,7 +63,7 @@ func Load(ctx context.Context, tx *q.Queries, transactions []q.Transaction) ([]A
 	for i, t := range transactions {
 		ids[i] = sql.NullString{String: t.ID, Valid: true}
 	}
-	for part := range slices.Chunk(ids, chunk) {
+	for part := range slices.Chunk(ids, db.Chunk) {
 		found, err := tx.BankRowsOfTransactions(ctx, part)
 		if err != nil {
 			return nil, err
@@ -110,6 +109,11 @@ func paid(rows []q.BankRow) float64 {
 	return money.Cents(money.Sum(values...))
 }
 
+// hasStates: only bank and savings accounts have statements, and so states.
+func hasStates(accountType string) bool {
+	return accountType == amounts.Bank || accountType == amounts.Savings
+}
+
 // StateOf is state(): of a booking with its bank lines and files, on an account of this type whose statements reach
 // covered (nil: none).
 func StateOf(t Annotated, accountType string, covered *stored.Date) State {
@@ -117,7 +121,7 @@ func StateOf(t Annotated, accountType string, covered *stored.Date) State {
 		ReceiptMissing: t.ReceiptExpected && len(t.Attachments) == 0,
 		Differs:        math.Abs(amount(t.Difference)) > Tolerance && !t.DifferenceAccepted,
 	}
-	if (accountType != "BANK" && accountType != "SAVINGS") || covered == nil {
+	if !hasStates(accountType) || covered == nil {
 		return state
 	}
 	confirmation := NotConfirmed
@@ -175,7 +179,7 @@ func Annotate(ctx context.Context, tx *q.Queries, transactions []q.Transaction) 
 // bookings.
 func Summary(ctx context.Context, tx *q.Queries, account q.Account) (openPoints int, notConfirmed float64, err error) {
 	covered, err := CoveredUntil(ctx, tx, account.ID)
-	if err != nil || (account.Type.String != "BANK" && account.Type.String != "SAVINGS") || covered == nil {
+	if err != nil || !hasStates(account.Type.String) || covered == nil {
 		return 0, 0, err
 	}
 	rows, err := tx.TransactionsOfAccount(ctx, sql.NullString{String: account.ID, Valid: true})
@@ -337,7 +341,7 @@ func PaymentsForReceipt(
 		ids[i] = t.ID
 	}
 	itemized := map[string]bool{}
-	for part := range slices.Chunk(ids, chunk) {
+	for part := range slices.Chunk(ids, db.Chunk) {
 		items, err := tx.ItemsOfTransactions(ctx, part)
 		if err != nil {
 			return nil, err

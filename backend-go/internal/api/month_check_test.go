@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/apitest"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/swisstime"
 )
 
 func clearingAccount(w *apitest.World, headers apitest.Headers, name string) string {
@@ -193,7 +194,10 @@ func TestBookedOnceUntilDeleted(t *testing.T) {
 
 func TestMonthCheckErrors(t *testing.T) {
 	c := clearingMum(t)
-	current := time.Now().Format("2006-01")
+	// Half past eleven at night in UTC on the last of September: in Switzerland it is October already
+	now := time.Date(2026, 9, 30, 23, 30, 0, 0, time.UTC)
+	c.w.Clock.Set(now)
+	current := swisstime.Today(now).Format("2006-01")
 	for month, detail := range map[string]string{
 		"2025-13": "Month must be YYYY-MM",
 		"2025-07": "This month adds up already",

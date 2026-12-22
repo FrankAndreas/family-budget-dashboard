@@ -17,6 +17,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/bookings"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/q"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/finance"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/money"
@@ -109,8 +110,8 @@ func transactionsOut(ctx context.Context, tx *q.Queries, found []reconcile.Annot
 	for i, t := range found {
 		ids[i] = t.ID
 	}
-	for start := 0; start < len(ids); start += 500 {
-		part := ids[start:min(start+500, len(ids))]
+	for start := 0; start < len(ids); start += db.Chunk {
+		part := ids[start:min(start+db.Chunk, len(ids))]
 		rows, err := tx.ItemsOfTransactions(ctx, part)
 		if err != nil {
 			return nil, err

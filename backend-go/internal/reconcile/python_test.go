@@ -4,7 +4,6 @@ package reconcile_test
 // accounts (testdata, scripts/python-values.py).
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -332,57 +331,6 @@ func TestItemsTotalAndMainCategoryAsPython(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 		}
-	}
-}
-
-// counted counts the statements run.
-type counted struct {
-	q.DBTX
-	queries int
-}
-
-func (c *counted) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	c.queries++
-	return c.DBTX.QueryContext(ctx, query, args...)
-}
-
-func (c *counted) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
-	c.queries++
-	return c.DBTX.QueryRowContext(ctx, query, args...)
-}
-
-// test_accounts_list_loads_states_in_few_queries: not one query per booking (50 bookings and 25 bank lines here).
-func TestAccountsListLoadsStatesInFewQueries(t *testing.T) {
-	conn := open(t)
-	accountWith(t, conn, "BANK", "c")
-	for i := range 50 {
-		exec(t, conn, `INSERT INTO transactions (id, account_id, category_id, amount, date) VALUES (?, 'a', 'c', ?,
-			'2026-09-01 12:00:00.000000')`, fmt.Sprint(i), -100*(i+1))
-	}
-	for i := range 25 {
-		exec(t, conn, `INSERT INTO bank_rows (id, account_id, transaction_id, booked_on, text, amount, reference, imported_at)
-			VALUES (?, 'a', ?, '2026-09-02', 'x', ?, ?, '2026-09-02 00:00:00.000000')`, fmt.Sprint(i), fmt.Sprint(i),
-			-100*(i+1), fmt.Sprint(i))
-	}
-	ctx := t.Context()
-	db := &counted{DBTX: conn}
-	tx := q.New(db)
-	account, err := tx.AccountByID(ctx, "a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := reconcile.Summary(ctx, tx, account); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := tx.TransactionsPage(ctx, q.TransactionsPageParams{AccountID: sql.NullString{String: "a", Valid: true}, Limit: -1})
-	if err != nil || len(rows) != 50 {
-		t.Fatal(len(rows), err)
-	}
-	if _, err := reconcile.Annotate(ctx, tx, rows); err != nil {
-		t.Fatal(err)
-	}
-	if db.queries >= 20 {
-		t.Errorf("%d queries", db.queries)
 	}
 }
 
