@@ -27,6 +27,9 @@ tests/test_bank_rows.py::test_migration_0013  Alembic migration 0013
 # Two Python files have a test_errors
 tests/test_month_check.py::TestBook::test_errors = TestMonthCheckErrors
 
+# Two Python files have a test_delete
+tests/test_inbox.py::test_delete = TestInboxDelete
+
 # Python names a class or a file for the area, Go puts it in the test's name
 tests/test_export.py::test_files_and_headers = TestExportFilesAndHeaders
 tests/test_export.py::test_readme_names_user_and_date = TestExportReadmeNamesUserAndDate

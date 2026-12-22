@@ -38,10 +38,17 @@ func picture() []byte {
 var inFormHeader = strings.NewReplacer(`"`, "%22", "\r", "%0D", "\n", "%0A")
 
 // Upload sends a file as the form's "file", as a browser does.
-func (c *Client) Upload(path, filename string, data []byte) *Response {
+func (c *Client) Upload(path, filename string, data []byte, fields ...map[string]string) *Response {
 	c.w.T.Helper()
 	var body bytes.Buffer
 	form := multipart.NewWriter(&body)
+	for _, more := range fields {
+		for name, value := range more {
+			if err := form.WriteField(name, value); err != nil {
+				c.w.T.Fatal(err)
+			}
+		}
+	}
 	part, err := form.CreateFormFile("file", "x")
 	if err == nil {
 		_, err = part.Write(data)

@@ -4,6 +4,7 @@ package api_test
 // pending-tests.txt. Invented data.
 
 import (
+	"net/http"
 	"reflect"
 	"slices"
 	"testing"
@@ -289,5 +290,21 @@ func TestTwoLinesOfOneArticle(t *testing.T) {
 				t.Error(links, err)
 			}
 		})
+	}
+}
+
+// The rule is made after the photo was read: opening it still uses the rule.
+func TestScannedPhotoOpenedAfterANewRule(t *testing.T) {
+	w, _ := photoWorld(t)
+	mum := w.Register("mum", "PARENT").Headers
+	photo := scanned(w, mum, "x")
+	healthcare := w.CategoryID("Healthcare")
+	w.Client(mum).Post(rulesPath, M{"name": "Brot", "category_id": healthcare}).Want(http.StatusOK)
+	items := opened(w, mum, photo["id"])["draft"].(map[string]any)["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("%v", items)
+	}
+	if line := items[0].(map[string]any); line["category_id"] != healthcare || line["source"] != "rule" {
+		t.Errorf("%v", line)
 	}
 }

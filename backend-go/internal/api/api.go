@@ -21,6 +21,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/auth"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/config"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/scans"
 )
 
 // Deps is what the handlers need. Its fields come with the parts that use them.
@@ -40,6 +41,8 @@ type Deps struct {
 	AITransport http.RoundTripper
 	// ReceiptTimeout is how long preparing a receipt for the AI may take (0: 45 seconds); a test gives a shorter one.
 	ReceiptTimeout time.Duration
+	// Scans keeps and reads the scanned photos (nil: NewScans); the app gives its own, which it starts and stops.
+	Scans *scans.Reader
 	// Now is the clock of the budget's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }
@@ -131,7 +134,11 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 		deps.Auth = auth.New(deps.DB, deps.Hub)
 	}
 	mux := http.NewServeMux()
-	s := &server{Deps: deps, ai: NewAIService(deps)}
+	if deps.Scans == nil {
+		deps.Scans = NewScans(deps)
+	}
+	// One AI service for the routes and the reader of photos: its client remembers what the service refuses
+	s := &server{Deps: deps, ai: deps.Scans.AI}
 	s.api = huma.NewAPI(newConfig(), recorder{humago.NewAdapter(mux, ""), &s.routes})
 
 	s.api.UseMiddleware(s.onlyKnownKeys)
@@ -171,6 +178,9 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	s.inventoryRoutes()
 	s.receiptRoutes()
 	s.askRoutes()
+	s.inboundRoutes()
+	s.inboxRoutes()
+	s.photoRoutes()
 	// Objects that may be null, which Huma's nullable tag can't say of a reference
 	for name, field := range map[string]string{"Transaction": "state", "Asset": "purchase", "AssetDetail": "purchase"} {
 		properties := s.api.OpenAPI().Components.Schemas.Map()[name].Properties

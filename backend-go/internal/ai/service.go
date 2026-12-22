@@ -58,6 +58,11 @@ func (s *Service) prepare(ctx context.Context, filename string, data []byte) ([]
 	return parts, err
 }
 
+// File is the file as Prepare made it for the AI, within the time limit of preparing one.
+func (s *Service) File(ctx context.Context, filename string, data []byte) ([]Part, error) {
+	return s.prepare(ctx, filename, data)
+}
+
 // Enabled says whether the AI is switched on.
 func (s *Service) Enabled() bool { return s.Settings.Enabled() }
 

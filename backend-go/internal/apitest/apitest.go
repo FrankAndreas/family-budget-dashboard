@@ -29,6 +29,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/q"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/scans"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/seed"
 )
 
@@ -102,6 +103,8 @@ type World struct {
 	Auth      *auth.Auth
 	Clock     *Clock
 	Handler   http.Handler
+	// Scans is the app's reader of scanned photos: Wait returns once an upload's reading is done.
+	Scans *scans.Reader
 }
 
 // Option changes the app's Deps before New builds it.
@@ -159,6 +162,15 @@ func New(t testing.TB, options ...Option) *World {
 	for _, option := range options {
 		option(&deps)
 	}
+	if deps.Scans == nil {
+		deps.Scans = api.NewScans(deps)
+	}
+	w.Scans = deps.Scans
+	// Before the database closes: nothing is read after the test
+	t.Cleanup(func() {
+		deps.Scans.Cancel()
+		deps.Scans.Wait()
+	})
 	w.Handler = api.New(deps)
 	return w
 }
