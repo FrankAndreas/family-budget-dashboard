@@ -46,3 +46,30 @@ tests/test_review_fixes.py::TestUserLifecycle::test_delete_user_removes_their_da
 tests/test_review_fixes.py::TestAccountsAndBudgets::test_budget_validation — task 8
 tests/test_review_fixes.py::TestAccountsAndBudgets::test_budget_edit_and_delete — task 8
 tests/test_items.py::test_shared_receipt_follows_items — task 7
+# Ported, but they put settlements and statement lines into the database by SQL (inserted, statement): the task named
+# puts the real route or upload in place.
+tests/test_transfers.py::TestSettleUpUnchanged::test_cannot_delete — task 7
+tests/test_transfers.py::TestSettleUpUnchanged::test_cannot_edit — task 7
+tests/test_transfers.py::TestEditAndDelete::test_delete_restores_balance — task 11
+tests/test_transfers.py::TestEditAndDelete::test_description_and_date_editable — task 11
+tests/test_transfers.py::TestEditAndDelete::test_amount_and_category_fixed — task 11
+tests/test_reconcile_states.py::test_confirmed_by_import — task 11
+tests/test_reconcile_states.py::test_not_confirmed_then_no_payment — task 11
+tests/test_reconcile_states.py::test_partly_paid — task 11
+tests/test_reconcile_states.py::test_differs_and_accept — task 11
+tests/test_reconcile_states.py::test_small_difference_doesnt_warn — task 11
+tests/test_reconcile_states.py::test_cash_has_no_state — task 11
+tests/test_reconcile_states.py::test_open_filter_and_summary — task 11
+tests/test_reconcile_states.py::test_accounts_list_loads_states_in_few_queries — task 11
+tests/test_bank_links.py::test_items_fitted_to_bank — task 11
+tests/test_bank_links.py::test_negative_difference — task 11
+tests/test_bank_links.py::test_items_equal_to_bank_no_difference — task 11
+tests/test_bank_links.py::test_german_difference_item — task 11
+tests/test_bank_links.py::test_link_moves_row — task 11
+tests/test_bank_links.py::test_list_unlinked_rows — task 11
+tests/test_bank_rows.py::test_delete_booking_keeps_row — task 11
+tests/test_bank_rows.py::test_delete_account_with_rows — task 11
+tests/test_receipt_matching.py::test_payments_for_receipt — task 11
+tests/test_receipt_matching.py::test_booking_with_items_is_no_candidate — task 11
+tests/test_receipt_matching.py::test_receipt_onto_payment_keeps_balance — task 11
+tests/test_receipt_matching.py::test_payments_need_write_access — task 11

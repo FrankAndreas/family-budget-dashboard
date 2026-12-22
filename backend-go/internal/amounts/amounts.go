@@ -16,6 +16,14 @@ const (
 	Transfer = "TRANSFER"
 )
 
+// The account types, as stored.
+const (
+	Cash     = "CASH"
+	Bank     = "BANK"
+	Savings  = "SAVINGS"
+	Clearing = "CLEARING"
+)
+
 // SignedAmount is the amount as booked: the category decides the sign. Income is positive, expenses are negative,
 // transfers keep theirs. A refund is money back in an expense category: positive, and it lowers that spending.
 func SignedAmount(amount float64, categoryType string, refund bool) float64 {

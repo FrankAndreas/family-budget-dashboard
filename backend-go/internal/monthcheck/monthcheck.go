@@ -52,7 +52,7 @@ func reference(month string) string { return "month-check:" + month }
 // account is the clearing account me may see (with write: book on).
 func account(ctx context.Context, tx *q.Queries, me *auth.User, id string, write bool) (q.Account, error) {
 	found, err := privacy.CheckAccount(ctx, tx, me, id, write)
-	if err == nil && found.Type.String != "CLEARING" {
+	if err == nil && found.Type.String != amounts.Clearing {
 		err = messages.Error(ctx, http.StatusBadRequest, "month_check_clearing_only", nil)
 	}
 	return found, err

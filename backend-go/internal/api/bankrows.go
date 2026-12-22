@@ -71,7 +71,7 @@ func (s *server) bankRowRoutes() {
 			})
 		})
 	huma.Register(s.api, s.loggedIn("list_rows", http.MethodGet, rows), s.listRows)
-	s.booleanParameter(rows, "unlinked")
+	s.describeParameter(rows, "unlinked", &huma.Schema{Type: huma.TypeBoolean, Default: false})
 	huma.Register(s.api, s.loggedIn("book_row", http.MethodPost, "/api/v1/bank-rows/{row_id}/book"),
 		func(ctx context.Context, in *struct {
 			RowID string `path:"row_id"`
@@ -112,8 +112,9 @@ func (s *server) listPayments(ctx context.Context, in *struct {
 func (s *server) listRows(ctx context.Context, in *struct {
 	AccountID string `path:"account_id"`
 	Unlinked  string `query:"unlinked"`
+	rawQuery
 }) (*struct{ Body []BankRowListed }, error) {
-	unlinked, err := boolQuery("unlinked", in.Unlinked)
+	unlinked, err := in.boolean("unlinked")
 	if err != nil {
 		return nil, err
 	}
