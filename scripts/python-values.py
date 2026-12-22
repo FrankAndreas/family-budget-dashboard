@@ -31,8 +31,10 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "backend"))
 
 from fastapi import HTTPException  # noqa: E402
+from pydantic import TypeAdapter  # noqa: E402
 from app import bank_csv, crud, database, emails, emails_api, finance, i18n, messages, models, money, names  # noqa: E402
 from app import privacy, reports  # noqa: E402
+from app import categories_api, ibans, rule_presets, schemas  # noqa: E402
 
 TABLES = {}
 
@@ -368,6 +370,7 @@ def casefold():
         "texts": [{"in": t, "casefold": t.casefold(), "strip": t.strip(), "key": names.key(t)} for t in texts],
         "folds": [[ord(c), c.casefold()] for c in code_points() if c.casefold() != c],
         "lowers": [[ord(c), c.lower()] for c in code_points() if c.lower() != c],
+        "uppers": [[ord(c), c.upper()] for c in code_points() if c.upper() != c],
         "lowered": [{"in": t, "lower": t.lower()} for t in [*texts, "ΟΔΟΣ Σ ΑΣ'Α ΑΣ.", "İİ I\u0307"]],
         "spaces": [ord(c) for c in code_points() if not c.strip()],
         "unassigned": unassigned(),
@@ -550,6 +553,90 @@ SAMPLES = {
     "target": "Bob",
     "used": "Used by 1 budget",
 }
+
+
+@table("seed/testdata/fresh.json")
+def fresh():
+    """What rule_presets.seed_new_database puts into an empty database, in both languages (ids and times aside)."""
+    cases = {}
+    for lang in ("de", "en"):
+        os.environ["DEFAULT_LANGUAGE"] = lang
+        models.Base.metadata.drop_all(bind=database.engine)
+        models.Base.metadata.create_all(bind=database.engine)
+        with database.SessionLocal() as db:
+            rule_presets.seed_new_database(db)
+        with database.engine.connect() as conn:
+            columns = "name, type, icon, is_global, system_key, default_key"
+            found = conn.exec_driver_sql(f"SELECT {columns} FROM categories").mappings().all()
+            cases[f"categories_{lang}"] = [dict(row) for row in found]
+            found = conn.exec_driver_sql(
+                "SELECT r.text, c.name AS category, r.receipt_expected FROM import_rules r "
+                "JOIN categories c ON c.id = r.category_id ORDER BY r.created_at, r.id"
+            )
+            cases[f"rules_{lang}"] = [dict(row) for row in found.mappings().all()]
+    os.environ["DEFAULT_LANGUAGE"] = "de"
+    return cases
+
+
+@table("ibans/testdata/ibans.json")
+def iban_values():
+    """ibans.compact and ibans.is_valid. All IBANs are invented: random digits with their check digits computed."""
+    rng = random.Random(14)
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+    def invented():
+        country = "".join(rng.choice(letters) for _ in range(2))
+        body = "".join(rng.choice("0123456789" * 3 + letters) for _ in range(rng.choice([11, 12, 17, 24, 30])))
+        number = int("".join(str(int(c, 36)) for c in body + country + "00"))
+        return f"{country}{98 - number % 97:02d}{body}"
+
+    texts = ["", "   ", "CH93", "9300762011623852957", "CH9300762011623852957", "ch93 0076 2011 6238 5295 7"]
+    texts += ["CH93 0076 2011 6238 5295 8", "CH93 0076 2011 6238 5295 7!", "CH00 1234"]
+    good = [invented() for _ in range(40)]
+    texts += good
+    texts += [iban[:-1] + rng.choice("0123456789") for iban in good]
+    texts += [" ".join(iban[i : i + 4] for i in range(0, len(iban), 4)).lower() for iban in good[:10]]
+    # Lengths around the limits, other spaces, and what upper() and \d make of other letters and digits
+    texts += [iban[:14] for iban in good[:3]] + [good[0] + "0" * 30]
+    texts += [c.join(["CH93", "00762011623852957"]) for c in "\t\n\u00a0\u001c\u001f\u2003\u3000\u200b"]
+    texts += ["CH\u0669\u06630076201162385295\u0667", "CH\uff19\uff1300762011623852957"]
+    texts += ["CH9300762011623852957".replace("9", "\u0669", 1), "ß300762011623852957", "ﬀ9300762011623852957"]
+    texts += ["CH930076201162385295ſ", "CH930076201162385295ı", "İH9300762011623852957"]
+    return {"cases": [{"in": t, "compact": ibans.compact(t), "valid": ibans.is_valid(t)} for t in texts]}
+
+
+@table("api/testdata/names.json")
+def names_stripped():
+    """What schemas.CategoryName strips from a name's ends (pydantic's whitespace, not str.strip's), and its limits."""
+    adapter = TypeAdapter(schemas.CategoryName)
+
+    def valid(text):
+        try:
+            return adapter.validate_python(text)
+        except ValueError:
+            return None
+
+    stripped = [ord(c) for c in code_points() if valid(c + "a" + c) == "a"]
+    texts = ["", " ", "  Garten ", "x" * 50, "x" * 51, " " + "x" * 50 + " ", "ä" * 50, "😀" * 50, "😀" * 51, "\u001c"]
+    return {"stripped": stripped, "names": [{"in": t, "out": valid(t)} for t in texts]}
+
+
+@table("api/testdata/used_by.json")
+def used_by():
+    """categories_api.describe: "Used by ..." of the counts, in both languages."""
+    rng = random.Random(15)
+    fields = [field for field, _ in categories_api.USERS]
+    counts = [{field: 1} for field in fields] + [{field: 2} for field in fields]
+    counts += [{field: rng.choice([0, 0, 1, 2, 17]) for field in fields} for _ in range(20)]
+    cases = []
+    for lang in i18n.LANGUAGES:
+        i18n.set_current(lang)
+        for count in counts:
+            if any(count.values()):
+                full = {field: count.get(field, 0) for field in fields}
+                cases.append({"lang": lang, "counts": full, "text": categories_api.describe(full)})
+    i18n.set_current(None)
+    return {"cases": cases}
 
 
 @table("messages/testdata/messages.json")

@@ -11,12 +11,46 @@ import (
 	"strings"
 )
 
+const accountBalance = `-- name: AccountBalance :one
+SELECT CAST(coalesce(sum(amount), 0) AS INTEGER) FROM transactions WHERE account_id = ?
+`
+
+// The sum of the account's bookings in cents, read every time so it can't drift.
+func (q *Queries) AccountBalance(ctx context.Context, accountID sql.NullString) (int64, error) {
+	row := q.db.QueryRowContext(ctx, accountBalance, accountID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const accountByID = `-- name: AccountByID :one
 SELECT id, user_id, name, type, iban FROM accounts WHERE id = ?
 `
 
 func (q *Queries) AccountByID(ctx context.Context, id string) (Account, error) {
 	row := q.db.QueryRowContext(ctx, accountByID, id)
+	var i Account
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Name,
+		&i.Type,
+		&i.Iban,
+	)
+	return i, err
+}
+
+const accountByOtherIBAN = `-- name: AccountByOtherIBAN :one
+SELECT id, user_id, name, type, iban FROM accounts WHERE iban = ?1 AND id IS NOT ?2 LIMIT 1
+`
+
+type AccountByOtherIBANParams struct {
+	Iban     sql.NullString
+	ExceptID sql.NullString
+}
+
+func (q *Queries) AccountByOtherIBAN(ctx context.Context, arg AccountByOtherIBANParams) (Account, error) {
+	row := q.db.QueryRowContext(ctx, accountByOtherIBAN, arg.Iban, arg.ExceptID)
 	var i Account
 	err := row.Scan(
 		&i.ID,
@@ -102,4 +136,75 @@ func (q *Queries) AccountsOfUsers(ctx context.Context, userIds []sql.NullString)
 		return nil, err
 	}
 	return items, nil
+}
+
+const deleteAccount = `-- name: DeleteAccount :exec
+DELETE FROM accounts WHERE id = ?
+`
+
+func (q *Queries) DeleteAccount(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteAccount, id)
+	return err
+}
+
+const deleteBankRowsOfAccount = `-- name: DeleteBankRowsOfAccount :exec
+DELETE FROM bank_rows WHERE account_id = ?
+`
+
+func (q *Queries) DeleteBankRowsOfAccount(ctx context.Context, accountID string) error {
+	_, err := q.db.ExecContext(ctx, deleteBankRowsOfAccount, accountID)
+	return err
+}
+
+const deleteTransactionsOfAccount = `-- name: DeleteTransactionsOfAccount :exec
+DELETE FROM transactions WHERE account_id = ?
+`
+
+func (q *Queries) DeleteTransactionsOfAccount(ctx context.Context, accountID sql.NullString) error {
+	_, err := q.db.ExecContext(ctx, deleteTransactionsOfAccount, accountID)
+	return err
+}
+
+const insertAccount = `-- name: InsertAccount :exec
+INSERT INTO accounts (id, user_id, name, type, iban) VALUES (?, ?, ?, ?, ?)
+`
+
+type InsertAccountParams struct {
+	ID     string
+	UserID sql.NullString
+	Name   sql.NullString
+	Type   sql.NullString
+	Iban   sql.NullString
+}
+
+func (q *Queries) InsertAccount(ctx context.Context, arg InsertAccountParams) error {
+	_, err := q.db.ExecContext(ctx, insertAccount,
+		arg.ID,
+		arg.UserID,
+		arg.Name,
+		arg.Type,
+		arg.Iban,
+	)
+	return err
+}
+
+const updateAccount = `-- name: UpdateAccount :exec
+UPDATE accounts SET name = ?, type = ?, iban = ? WHERE id = ?
+`
+
+type UpdateAccountParams struct {
+	Name sql.NullString
+	Type sql.NullString
+	Iban sql.NullString
+	ID   string
+}
+
+func (q *Queries) UpdateAccount(ctx context.Context, arg UpdateAccountParams) error {
+	_, err := q.db.ExecContext(ctx, updateAccount,
+		arg.Name,
+		arg.Type,
+		arg.Iban,
+		arg.ID,
+	)
+	return err
 }

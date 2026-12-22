@@ -14,3 +14,8 @@ tests/test_database.py::TestCentsMigration::test_upgrade_converts_to_cents  Alem
 tests/test_database.py::TestCentsMigration::test_downgrade_restores_francs_and_balance  Alembic downgrade of 0004
 tests/test_database.py::test_category_keys_migration  Alembic migration 0006
 tests/test_database.py::test_start_view_moves_to_its_own_column  Alembic migration 0024
+
+# Two Python files have a test of this name
+tests/test_system_category_names.py::test_both_names_are_reserved = TestBothNamesOfALockedCategoryAreReserved
+tests/test_default_category_names.py::test_migration_gives_untouched_defaults_their_key  Alembic migration 0010
+tests/test_account_iban.py::test_migration_0012  Alembic migration 0012

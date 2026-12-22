@@ -231,7 +231,7 @@ func TestTheListFollowsARoleChangeAtOnce(t *testing.T) {
 }
 
 // A parent the hub turns into a child keeps their money private from the other parents, although parents manage a new
-// child's. (test_parent_turned_child_stays_private sees it through the accounts, which come with task 4.)
+// child's.
 func TestAParentTurnedChildIsPrivateWithAllowance(t *testing.T) {
 	w := apitest.New(t)
 	mum := w.Register("mum", "PARENT")

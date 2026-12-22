@@ -207,3 +207,19 @@ func TestTheFamilyListWaitsForTheRunningRefresh(t *testing.T) {
 		t.Errorf("%v", found)
 	}
 }
+
+func TestParentTurnedChildStaysPrivate(t *testing.T) {
+	w := apitest.New(t)
+	mum, dad := w.Register("mum", "PARENT").Headers, w.Register("dad", "PARENT").Headers
+	dadAccount := w.CreateAccount(dad, "Dad bank")
+	w.Hub.SetRole("dad", "CHILD")
+	w.Client(mum).Get(base + "/users").Want(200)
+	for _, a := range accountList(w, mum) {
+		if a["id"] == dadAccount {
+			t.Error("mum sees dad's account")
+		}
+	}
+	if row := w.RowByID(w.UserID(dad, "dad")); !row.PrivacyEnabled.Bool {
+		t.Errorf("%+v", row)
+	}
+}

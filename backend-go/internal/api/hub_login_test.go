@@ -367,3 +367,59 @@ func TestTwoLoginsOfOnePersonDontTakeTurns(t *testing.T) {
 		t.Errorf("%d calls with the hub down", calls)
 	}
 }
+
+func TestCookieLoginNeedsHeaderForChanges(t *testing.T) {
+	w := apitest.New(t)
+	browser := w.Client(apitest.Cookie(apitest.Token(apitest.Admin)))
+	if got := browser.Get(base + "/me").Want(200).JSON()["username"]; got != apitest.Admin {
+		t.Errorf("%v", got)
+	}
+	body := map[string]any{"name": "Bank", "type": "BANK"}
+	// Another site could make the browser send the cookie, but not this header
+	refused := browser.Post(base+"/accounts", body)
+	if refused.Status != 403 || refused.Detail() != "This request needs the app's own header." {
+		t.Errorf("%d %s", refused.Status, refused.Body)
+	}
+	browser.Post(base+"/accounts", body, apitest.Headers{"X-Requested-With": "budget"}).Want(200)
+}
+
+func TestExistingRowLinkedByName(t *testing.T) {
+	w := apitest.New(t)
+	before := w.Row(apitest.Admin)
+	if before.HubID.Valid {
+		t.Errorf("%+v", before)
+	}
+	account := w.CreateAccount(w.AdminHeaders(), "Bank")
+	after := w.Row(apitest.Admin)
+	person, _ := w.Hub.Person(apitest.Admin)
+	if after.ID != before.ID || after.HubID.Int64 != int64(person.ID) {
+		t.Errorf("%+v", after)
+	}
+	var owner string
+	if err := w.DB.QueryRow("SELECT user_id FROM accounts WHERE id = ?", account).Scan(&owner); err != nil || owner != before.ID {
+		t.Errorf("%s %v", owner, err)
+	}
+}
+
+func TestRemovedPersonHiddenAndBack(t *testing.T) {
+	w := apitest.New(t)
+	lena := w.Register("Lena", "CHILD").Headers
+	account := w.CreateAccount(lena, "Bank")
+	w.Hub.RemoveAccess("Lena")
+	admin := w.AdminHeaders()
+	if got := names(w, admin); slices.Contains(got, "Lena") {
+		t.Errorf("%v", got)
+	}
+	me(w, lena).Want(403)
+	w.Hub.GiveAccess("Lena")
+	if got := names(w, admin); !slices.Contains(got, "Lena") {
+		t.Errorf("%v", got)
+	}
+	found := false
+	for _, a := range accountList(w, lena) {
+		found = found || a["id"] == account
+	}
+	if !found {
+		t.Error("the account is gone")
+	}
+}

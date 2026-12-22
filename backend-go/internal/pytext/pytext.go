@@ -32,6 +32,9 @@ func Casefold(s string) string {
 // Lower is Python's str.lower(): the full lower case ("İ" is two characters), and a Greek sigma at a word's end.
 func Lower(s string) string { return cases.Lower(language.Und).String(s) }
 
+// Upper is Python's str.upper(): the full upper case ("ß" is "SS").
+func Upper(s string) string { return cases.Upper(language.Und).String(s) }
+
 // Len is Python's len() of a str: code points, as the limits count them.
 func Len(s string) int { return utf8.RuneCountInString(s) }
 

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/stored"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pyjson"
 )
 
@@ -18,6 +19,10 @@ type Share struct {
 // Shares are a split's percentages: a Python dict, so the order counts. In JSON (also as stored) an object in that
 // order; nil is null, Python's None.
 type Shares []Share
+
+// StoredShares is a JSON column of shares (splits.shares, transactions.split_shares). Writing nil shares writes "null",
+// Python's None, not SQL NULL.
+type StoredShares = stored.JSON[Shares]
 
 // Amount is one person's amount of francs.
 type Amount struct {
