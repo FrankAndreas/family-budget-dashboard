@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -465,6 +466,30 @@ func TestWhatStillRunsIsStoppedAfterTheRequests(t *testing.T) {
 	case <-stopped:
 	default:
 		t.Error("not stopped")
+	}
+}
+
+// A stop that used up its time says nothing about work that had ended long before.
+func TestWorkThatEndedIsNotWarnedAboutAfterALateStop(t *testing.T) {
+	conn := opened(t, environment(t))
+	logged := captureLog(t)
+	ended := make(chan struct{})
+	close(ended)
+	// Twenty of them: a choice between two ready cases would hide the warning one time in a million
+	background := slices.Repeat([]<-chan struct{}{ended}, 20)
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// No time at all: the stop's context is over when the background work is looked at
+	a := &app{conn: conn, handler: http.NotFoundHandler(), background: background}
+	if err := a.serve(ctx, listener, 0); err != nil {
+		t.Error(err)
+	}
+	if strings.Contains(logged.String(), "beside") {
+		t.Errorf("logged %q", logged)
 	}
 }
 

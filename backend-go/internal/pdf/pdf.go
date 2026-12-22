@@ -23,8 +23,9 @@ import (
 const (
 	defaultTimeout = 30 * time.Second
 	defaultOutput  = 8 << 20
-	// maxMemory is a tool's address space: enough for any receipt, not enough to make the machine swap
-	maxMemory = 1 << 30
+	// maxMemory is a tool's address space: enough for any receipt (a scan of 1200 dpi is drawn under half of it), not
+	// enough to make a small machine swap
+	maxMemory = 512 << 20
 	// dpi is what pages are drawn at, as in receipt_files.py
 	dpi = 150
 )
@@ -35,9 +36,7 @@ var ErrUnreadable = errors.New("pdf: unreadable")
 var (
 	// ErrTooSlow is an ErrUnreadable of time or size: trying another way would only cost the same again.
 	ErrTooSlow = fmt.Errorf("%w: over a limit", ErrUnreadable)
-	// ErrForbidden is an ErrUnreadable of a file that forbids taking its text.
-	ErrForbidden = fmt.Errorf("%w: not permitted", ErrUnreadable)
-	errStopped   = errors.New("pdf: the app is stopping")
+	errStopped = errors.New("pdf: the app is stopping")
 )
 
 // Reader runs the tools. The zero value has the usual limits.
@@ -198,7 +197,6 @@ func (r *Reader) run(ctx context.Context, data []byte, name string, args ...stri
 	delete(r.running, group)
 	stopped := r.stopped
 	r.mu.Unlock()
-	var exit *exec.ExitError
 	switch {
 	case stopped:
 		return nil, errStopped
@@ -206,8 +204,6 @@ func (r *Reader) run(ctx context.Context, data []byte, name string, args ...stri
 		return nil, ctx.Err()
 	case out.over || limit.Err() != nil:
 		return nil, ErrTooSlow
-	case errors.As(err, &exit) && exit.ExitCode() == 3 && name == "pdftotext":
-		return nil, ErrForbidden
 	case err != nil:
 		return nil, ErrUnreadable
 	}

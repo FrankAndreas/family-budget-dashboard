@@ -106,9 +106,8 @@ var amount = regexp.MustCompile(`\p{Nd}[.,]\p{Nd}{2}(?:$|[^\p{L}\p{N}_])`)
 func pdfParts(ctx context.Context, data []byte) ([]ai.Part, error) {
 	text, err := pdf.Default.Text(ctx, data, maxPages)
 	switch {
-	// Over a limit: drawing the pages would take as long again. A file that forbids taking its text is not drawn
-	// either: Python reads its text and filters it, a picture can't be filtered.
-	case errors.Is(err, pdf.ErrTooSlow), errors.Is(err, pdf.ErrForbidden):
+	// Over a limit: drawing the pages would take as long again
+	case errors.Is(err, pdf.ErrTooSlow):
 		return nil, ErrUnreadable
 	case errors.Is(err, pdf.ErrUnreadable):
 		text = ""

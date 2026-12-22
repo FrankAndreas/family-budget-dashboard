@@ -38,6 +38,8 @@ type Deps struct {
 	// default); a test gives its own.
 	AI          ai.Client
 	AITransport http.RoundTripper
+	// ReceiptTimeout is how long preparing a receipt for the AI may take (0: 45 seconds); a test gives a shorter one.
+	ReceiptTimeout time.Duration
 	// Now is the clock of the budget's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }

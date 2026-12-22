@@ -201,7 +201,12 @@ func parseParams(s string) (string, params) {
 		if !ok {
 			continue
 		}
-		k, v = strings.ToLower(strings.TrimSpace(k)), unquote(strings.TrimSpace(v))
+		k, v = strings.ToLower(strings.TrimSpace(k)), strings.TrimSpace(v)
+		// As Python: a charset in single quotes of its own is none
+		if k == "charset" && !strings.HasPrefix(v, `"`) && strings.Contains(v, "'") {
+			continue
+		}
+		v = unquote(v)
 		name, rest, star := strings.Cut(k, "*")
 		switch {
 		case !star:
@@ -479,7 +484,8 @@ var errCharset = errors.New("mail: unknown charset")
 
 // decodeCharset reads bytes in a charset as Python's decode(charset, errors="replace") does.
 func decodeCharset(b []byte, charset string) (string, error) {
-	name := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(charset)), "_", "-")
+	// Python's codec names leave out punctuation around them ("'utf-8'"). UTF-7 is not read: the mail is refused.
+	name := strings.ReplaceAll(strings.Trim(strings.ToLower(strings.TrimSpace(charset)), "'"), "_", "-")
 	switch name {
 	case "us-ascii", "ascii", "ansi-x3.4-1968", "646":
 		var sb strings.Builder
@@ -496,6 +502,10 @@ func decodeCharset(b []byte, charset string) (string, error) {
 	}
 	var e encoding.Encoding
 	switch name {
+	case "cp850", "850", "ibm850":
+		e = charmap.CodePage850
+	case "cp437", "437", "ibm437":
+		e = charmap.CodePage437
 	case "utf-16", "utf16":
 		// The byte order mark says which end comes first, and is no part of the text
 		e = unicode.UTF16(unicode.LittleEndian, unicode.UseBOM)

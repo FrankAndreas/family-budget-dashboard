@@ -32,6 +32,29 @@ type Service struct {
 	// Files keeps the receipts read; Prepare turns one into what the AI gets (receiptfiles.ForAI).
 	Files   attachments.Service
 	Prepare func(ctx context.Context, filename string, data []byte) ([]Part, error)
+	// PrepareTimeout is how long preparing one file may take, waiting for the PDF tools included (0: 45 s).
+	PrepareTimeout time.Duration
+}
+
+const prepareTimeout = 45 * time.Second
+
+// prepare runs Prepare while the sender is there and within the time limit: nothing is written yet, so whoever hangs up
+// stops waiting and working, and leaves no file behind and no read counted.
+func (s *Service) prepare(ctx context.Context, filename string, data []byte) ([]Part, error) {
+	limit := s.PrepareTimeout
+	if limit == 0 {
+		limit = prepareTimeout
+	}
+	preparing, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	parts, err := s.Prepare(preparing, filename, data)
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case err != nil && errors.Is(preparing.Err(), context.DeadlineExceeded):
+		return nil, messages.Error(ctx, http.StatusBadRequest, "file_type_unsupported", nil)
+	}
+	return parts, err
 }
 
 // Enabled says whether the AI is switched on.
@@ -156,18 +179,18 @@ func (s *Service) Off(ctx context.Context) error {
 	return messages.Error(ctx, http.StatusBadRequest, "receipt_ai_off", nil)
 }
 
-// Read is receipt_ai.read: it reads a receipt file with the AI, and keeps the file as me's pending attachment. It goes
-// on when the client hangs up, as Python's does.
+// Read is receipt_ai.read: it reads a receipt file with the AI, and keeps the file as me's pending attachment. Once the
+// read is counted it goes on when the client hangs up, as Python's does.
 func (s *Service) Read(ctx context.Context, me *auth.User, filename string, data []byte) (Result, error) {
 	if err := s.Off(ctx); err != nil {
 		return Result{}, err
 	}
-	ctx = context.WithoutCancel(ctx)
 	// The file is checked before a read is counted or anything is stored
-	parts, err := s.Prepare(ctx, filename, data)
+	parts, err := s.prepare(ctx, filename, data)
 	if err != nil {
 		return Result{}, err
 	}
+	ctx = context.WithoutCancel(ctx)
 	if err := TakeRead(ctx, s.DB, me.ID, s.Settings.ReadsPerHour, s.Now(), ReceiptReads); err != nil {
 		return Result{}, err
 	}
