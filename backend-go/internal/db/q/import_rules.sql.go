@@ -12,6 +12,32 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/stored"
 )
 
+const deleteImportRule = `-- name: DeleteImportRule :exec
+DELETE FROM import_rules WHERE id = ?
+`
+
+func (q *Queries) DeleteImportRule(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteImportRule, id)
+	return err
+}
+
+const importRuleByID = `-- name: ImportRuleByID :one
+SELECT id, text, category_id, created_at, receipt_expected FROM import_rules WHERE id = ?
+`
+
+func (q *Queries) ImportRuleByID(ctx context.Context, id string) (ImportRule, error) {
+	row := q.db.QueryRowContext(ctx, importRuleByID, id)
+	var i ImportRule
+	err := row.Scan(
+		&i.ID,
+		&i.Text,
+		&i.CategoryID,
+		&i.CreatedAt,
+		&i.ReceiptExpected,
+	)
+	return i, err
+}
+
 const importRuleTexts = `-- name: ImportRuleTexts :many
 SELECT text FROM import_rules
 `
@@ -39,15 +65,50 @@ func (q *Queries) ImportRuleTexts(ctx context.Context) ([]sql.NullString, error)
 	return items, nil
 }
 
+const importRules = `-- name: ImportRules :many
+SELECT id, text, category_id, created_at, receipt_expected FROM import_rules ORDER BY created_at, id
+`
+
+// The oldest first.
+func (q *Queries) ImportRules(ctx context.Context) ([]ImportRule, error) {
+	rows, err := q.db.QueryContext(ctx, importRules)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ImportRule
+	for rows.Next() {
+		var i ImportRule
+		if err := rows.Scan(
+			&i.ID,
+			&i.Text,
+			&i.CategoryID,
+			&i.CreatedAt,
+			&i.ReceiptExpected,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertImportRule = `-- name: InsertImportRule :exec
-INSERT INTO import_rules (id, text, category_id, receipt_expected, created_at) VALUES (?, ?, ?, 0, ?)
+INSERT INTO import_rules (id, text, category_id, receipt_expected, created_at) VALUES (?, ?, ?, ?, ?)
 `
 
 type InsertImportRuleParams struct {
-	ID         string
-	Text       sql.NullString
-	CategoryID sql.NullString
-	CreatedAt  stored.NullTime
+	ID              string
+	Text            sql.NullString
+	CategoryID      sql.NullString
+	ReceiptExpected bool
+	CreatedAt       stored.NullTime
 }
 
 func (q *Queries) InsertImportRule(ctx context.Context, arg InsertImportRuleParams) error {
@@ -55,7 +116,29 @@ func (q *Queries) InsertImportRule(ctx context.Context, arg InsertImportRulePara
 		arg.ID,
 		arg.Text,
 		arg.CategoryID,
+		arg.ReceiptExpected,
 		arg.CreatedAt,
+	)
+	return err
+}
+
+const updateImportRule = `-- name: UpdateImportRule :exec
+UPDATE import_rules SET text = ?, category_id = ?, receipt_expected = ? WHERE id = ?
+`
+
+type UpdateImportRuleParams struct {
+	Text            sql.NullString
+	CategoryID      sql.NullString
+	ReceiptExpected bool
+	ID              string
+}
+
+func (q *Queries) UpdateImportRule(ctx context.Context, arg UpdateImportRuleParams) error {
+	_, err := q.db.ExecContext(ctx, updateImportRule,
+		arg.Text,
+		arg.CategoryID,
+		arg.ReceiptExpected,
+		arg.ID,
 	)
 	return err
 }

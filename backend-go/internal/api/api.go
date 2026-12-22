@@ -163,6 +163,8 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	s.accountRoutes()
 	s.splitRoutes()
 	s.articleRuleRoutes()
+	s.importRoutes()
+	s.importRuleRoutes()
 	s.attachmentRoutes()
 	s.transactionRoutes()
 	s.bankRowRoutes()

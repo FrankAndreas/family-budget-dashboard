@@ -21,6 +21,9 @@ func date(year int, month time.Month, day int) stored.Date {
 	return stored.Date{Time: time.Date(year, month, day, 0, 0, 0, 0, time.UTC)}
 }
 
+// Zone is Europe/Zurich.
+func Zone() *time.Location { return zurich }
+
 // Day is the Swiss day of a moment (reports.swiss_day).
 func Day(t time.Time) stored.Date { return date(t.In(zurich).Date()) }
 

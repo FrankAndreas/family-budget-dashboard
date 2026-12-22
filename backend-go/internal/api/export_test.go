@@ -405,15 +405,24 @@ func TestExportItemsAndTagsInTheZip(t *testing.T) {
 func TestExportBankRowsInTheZip(t *testing.T) {
 	f := newExportFamily(t)
 	// Invented text (the repository is public)
-	household := f.w.CreateAccount(f.mum, "Household")
-	statement(f.w, household, bankLine("Einkauf TWINT Muster", -84.30, "2026-09-05"))
+	household := ibanAccount(f.w, f.mum, "Household", householdCH)
+	bankRun(f.w, f.mum, bankFile(bankCSVLine("Einkauf TWINT Muster", "-84.30", "2026-09-05", "", "915.70"))).Want(200)
 	a := exported(f.w, f.mum)
 	row := a.one("bank_rows.csv")
 	a.want("bank_rows.csv", row, map[string]string{"account_id": household, "account": "Household",
 		"booked_on": "2026-09-05", "valuta_on": "2026-09-05", "text": "Einkauf TWINT Muster", "amount": "-84.3",
-		"balance": "1000.0"})
-	booking := a.one("transactions.csv")
-	a.want("bank_rows.csv", row, map[string]string{"transaction_id": booking["transaction_id"]})
+		"balance": "915.7"})
+	bookings := []map[string]string{}
+	for _, t := range a.rows("transactions.csv") {
+		if t["account"] == "Household" {
+			bookings = append(bookings, t)
+		}
+	}
+	if len(bookings) != 1 || !strings.HasPrefix(bookings[0]["reference"], "bank:") {
+		f.w.T.Fatal(bookings)
+	}
+	a.want("bank_rows.csv", row, map[string]string{
+		"transaction_id": bookings[0]["transaction_id"], "reference": bookings[0]["reference"]})
 	// Dad can't see mum's accounts, so not their bank lines either
 	if got := exported(f.w, f.dad).rows("bank_rows.csv"); len(got) != 0 {
 		t.Errorf("%v", got)

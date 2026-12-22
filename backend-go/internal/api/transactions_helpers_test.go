@@ -3,15 +3,13 @@ package api_test
 // What the tests of bookings share (tests/helpers.py, and the helpers of the test files).
 
 import (
-	"fmt"
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/apitest"
-	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
-	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/money"
 )
 
 const txPath = base + "/transactions"
@@ -113,26 +111,19 @@ func bankLine(text string, amount float64, booked ...string) statementLine {
 	return l
 }
 
-var bankReference int
-
-// statement is what importing a statement's lines leaves behind (the import comes in task 11, which can put the real
-// upload here): per line a booking, unsorted or other income by its sign, at noon of its day, and the bank row linked
-// to it.
-func statement(w *apitest.World, account string, lines ...statementLine) {
+// statement imports the lines as a bank export into the account, which has to have an IBAN.
+func statement(w *apitest.World, headers apitest.Headers, account string, lines ...statementLine) {
 	w.T.Helper()
+	var iban string
+	if err := w.DB.QueryRow("SELECT iban FROM accounts WHERE id = ?", account).Scan(&iban); err != nil {
+		w.T.Fatal(err)
+	}
+	texts := []string{}
 	for _, l := range lines {
-		category := "Unsorted"
-		if l.amount > 0 {
-			category = "Other Income"
-		}
-		cents := money.ToStored(l.amount)
-		id := db.NewID()
-		w.Exec(`INSERT INTO transactions (id, account_id, category_id, amount, date, description, split_shares)
-			VALUES (?, ?, ?, ?, ?, ?, 'null')`, id, account, w.CategoryID(category), cents, l.booked+" 12:00:00.000000", l.text)
-		bankReference++
-		w.Exec(`INSERT INTO bank_rows (id, account_id, transaction_id, booked_on, valuta_on, text, amount, balance, reference,
-			imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, 100000, ?, ?)`, db.NewID(), account, id, l.booked, l.booked, l.text, cents,
-			fmt.Sprintf("ref-%d", bankReference), fmt.Sprintf("2026-09-30 10:00:00.%06d", bankReference))
+		texts = append(texts, bankCSVLine(l.text, strconv.FormatFloat(l.amount, 'f', 2, 64), l.booked, iban))
+	}
+	if n := importedCount(w.T, bankRun(w, headers, bankFile(texts...))); int(n) != len(lines) {
+		w.T.Fatalf("%v of %d lines imported", n, len(lines))
 	}
 }
 

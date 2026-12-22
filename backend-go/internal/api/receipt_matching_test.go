@@ -1,7 +1,6 @@
 package api_test
 
 // tests/test_receipt_matching.py: a receipt that comes after the statement goes onto the bank booking that paid it.
-// statement() stands for the import, which comes in task 11.
 
 import (
 	"fmt"

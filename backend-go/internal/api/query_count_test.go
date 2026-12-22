@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -57,13 +58,13 @@ func TestAccountsListLoadsStatesInFewQueries(t *testing.T) {
 	})
 	t.Cleanup(func() { counted.Close() })
 	mum := w.Register("mum", "PARENT").Headers
-	account := w.CreateAccount(mum, "Bank")
+	account := ibanAccount(w, mum, "Bank", householdCH)
 	velo := w.Client(mum).Post(base+"/tags", M{"name": "Velo"}).Want(200).JSON()["id"]
 	lines := []statementLine{}
-	for range 25 {
-		lines = append(lines, bankLine("Zahlung", -5))
+	for i := range 25 {
+		lines = append(lines, bankLine(fmt.Sprintf("Zahlung %d", i), -5, fmt.Sprintf("2026-09-%02d", i+1)))
 	}
-	statement(w, account, lines...)
+	statement(w, mum, account, lines...)
 	groceries := w.CategoryID("Groceries")
 	for range 25 {
 		receiptOf(w, mum, account, []M{

@@ -1,7 +1,6 @@
 package api_test
 
 // tests/test_reconcile_states.py: whether the bank confirmed a booking, and the account's open points. Invented data.
-// statement() stands for the import of a bank file, which comes in task 11.
 
 import (
 	"fmt"
@@ -75,7 +74,7 @@ func TestNoStatesBeforeFirstImport(t *testing.T) {
 
 func TestConfirmedByImport(t *testing.T) {
 	w, mum, account := household(t)
-	statement(w, account, bankLine("Zahlung Muster", -5))
+	statement(w, mum, account, bankLine("Zahlung Muster", -5))
 	booking := listedByID(w, mum, account)[only(w, mum, account)]
 	if booking["state"].(map[string]any)["confirmation"] != "confirmed" {
 		t.Errorf("%v", booking["state"])
@@ -89,11 +88,11 @@ func TestConfirmedByImport(t *testing.T) {
 func TestNotConfirmedThenNoPayment(t *testing.T) {
 	w, mum, account := household(t)
 	booking := typed(w, mum, account, 30)
-	statement(w, account, bankLine("Zahlung Muster", -5, "2026-09-09"))
+	statement(w, mum, account, bankLine("Zahlung Muster", -5, "2026-09-09"))
 	if got := stateOf(w, mum, account, booking)["confirmation"]; got != "not_confirmed" {
 		t.Errorf("%v", got)
 	}
-	statement(w, account, bankLine("Zahlung Beispiel", -6, "2026-09-10"))
+	statement(w, mum, account, bankLine("Zahlung Beispiel", -6, "2026-09-10"))
 	if got := stateOf(w, mum, account, booking)["confirmation"]; got != "no_payment" {
 		t.Errorf("%v", got)
 	}
@@ -101,7 +100,7 @@ func TestNotConfirmedThenNoPayment(t *testing.T) {
 
 func TestPartlyPaid(t *testing.T) {
 	w, mum, account := household(t)
-	statement(w, account, bankLine("Zahlung Muster", -40))
+	statement(w, mum, account, bankLine("Zahlung Muster", -40))
 	booking := typed(w, mum, account, 100)
 	w.Exec("UPDATE bank_rows SET transaction_id = ?", booking)
 	if got := stateOf(w, mum, account, booking)["confirmation"]; got != "partly_paid" {
@@ -109,9 +108,29 @@ func TestPartlyPaid(t *testing.T) {
 	}
 }
 
+func TestReceiptMissingFromRule(t *testing.T) {
+	w, mum, account := household(t)
+	w.Client(mum).Post(importRulesPath, M{"text": "MUSTER", "category_id": w.CategoryID("Groceries"), "receipt_expected": true}).
+		Want(200)
+	statement(w, mum, account, bankLine("Einkauf TWINT Muster", -84.30), bankLine("Zahlung Beispiel", -5))
+	bookings := map[any]map[string]any{}
+	for _, b := range listedTx(w, mum, account, "") {
+		bookings[b["description"]] = b
+	}
+	muster, other := bookings["Einkauf TWINT Muster"], bookings["Zahlung Beispiel"]
+	missing := func(b map[string]any) any { return b["state"].(map[string]any)["receipt_missing"] }
+	if muster["receipt_expected"] != true || missing(muster) != true || missing(other) != false {
+		t.Errorf("%v %v", muster, other)
+	}
+	uploadTo(w, mum, muster["id"].(string), "beleg.png", apitest.PNG).Want(200)
+	if got := stateOf(w, mum, account, muster["id"].(string))["receipt_missing"]; got != false {
+		t.Errorf("%v", got)
+	}
+}
+
 func TestDiffersAndAccept(t *testing.T) {
 	w, mum, account := household(t)
-	statement(w, account, bankLine("Zahlung Muster", -5))
+	statement(w, mum, account, bankLine("Zahlung Muster", -5))
 	booking := only(w, mum, account)
 	w.Exec("UPDATE transactions SET difference = -250 WHERE id = ?", booking)
 	if stateOf(w, mum, account, booking)["differs"] != true {
@@ -125,7 +144,7 @@ func TestDiffersAndAccept(t *testing.T) {
 
 func TestSmallDifferenceDoesntWarn(t *testing.T) {
 	w, mum, account := household(t)
-	statement(w, account, bankLine("Zahlung Muster", -5))
+	statement(w, mum, account, bankLine("Zahlung Muster", -5))
 	booking := only(w, mum, account)
 	w.Exec("UPDATE transactions SET difference = 90 WHERE id = ?", booking)
 	if stateOf(w, mum, account, booking)["differs"] != false {
@@ -135,7 +154,7 @@ func TestSmallDifferenceDoesntWarn(t *testing.T) {
 
 func TestCashHasNoState(t *testing.T) {
 	w, mum, account := household(t)
-	statement(w, account, bankLine("Zahlung Muster", -5))
+	statement(w, mum, account, bankLine("Zahlung Muster", -5))
 	w.Client(mum).Put(accountsPath+"/"+account, M{"type": "CASH"}).Want(200)
 	booking := typed(w, mum, account, 30)
 	if got := stateOf(w, mum, account, booking)["confirmation"]; got != nil {
@@ -148,7 +167,7 @@ func TestCashHasNoState(t *testing.T) {
 
 func TestOpenFilterAndSummary(t *testing.T) {
 	w, mum, account := household(t)
-	statement(w, account, bankLine("Zahlung Muster", -5, "2026-09-20"))
+	statement(w, mum, account, bankLine("Zahlung Muster", -5, "2026-09-20"))
 	openOne := typed(w, mum, account, 30)
 	typed(w, mum, account, 12, "2026-09-25")
 	all := listedByID(w, mum, account)

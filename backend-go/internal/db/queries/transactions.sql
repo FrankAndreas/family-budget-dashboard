@@ -93,3 +93,18 @@ SELECT * FROM assets WHERE id = ?;
 
 -- name: SetAssetPurchase :exec
 UPDATE assets SET price = ?, purchase_date = ? WHERE id = ?;
+
+-- name: TransactionsOfAccounts :many
+SELECT * FROM transactions WHERE account_id IN (sqlc.slice('account_ids'));
+
+-- In the database's own order (import_api.py's Lookups ask for none).
+-- name: BankRowsKnown :many
+SELECT * FROM bank_rows WHERE account_id IN (sqlc.slice('account_ids'));
+
+-- name: BankReferences :many
+SELECT reference FROM bank_rows;
+
+-- name: InsertBankRow :exec
+INSERT INTO bank_rows (id, account_id, transaction_id, booked_on, valuta_on, text, amount, balance, reference,
+                       imported_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
