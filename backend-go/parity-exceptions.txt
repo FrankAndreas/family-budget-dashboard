@@ -75,3 +75,21 @@ tests/test_wishes.py::TestFamilyPlan::test_pin_order_and_running_total = TestFam
 tests/test_wishes.py::TestFamilyPlan::test_remove_from_plan = TestFamilyPlanRemove
 tests/test_wishes.py::TestFamilyPlan::test_move_needs_plan = TestWishMoveNeedsPlan
 tests/test_asset_tags.py::test_migration_keeps_the_tag  Alembic migration 0019
+
+# Several areas have tests of these names; Go puts the area in the test's name
+tests/test_receipt_ai.py::test_status = TestReceiptStatus
+tests/test_ask.py::test_off = TestAskOff
+tests/test_ask.py::test_ai_down = TestAskAiDown
+tests/test_ask.py::test_limit = TestAskLimit
+tests/test_ask.py::test_no_access = TestAskNoAccess
+tests/test_spending_ask.py::TestParse::test_category_query = TestParseCategoryQuery
+tests/test_spending_ask.py::TestParse::test_json_inside_prose = TestParseJSONInsideProse
+tests/test_spending_ask.py::TestParse::test_german_default_name = TestParseGermanDefaultName
+tests/test_spending_ask.py::TestParse::test_tag_and_income_and_compare = TestParseTagAndIncomeAndCompare
+tests/test_spending_ask.py::TestParse::test_kind_follows_the_category = TestParseKindFollowsTheCategory
+tests/test_spending_ask.py::TestParse::test_extra_keys_are_ignored = TestParseExtraKeysAreIgnored
+tests/test_spending_ask.py::TestParse::test_unclear = TestParseUnclear
+tests/test_spending_ask.py::TestTotal::test_sums = TestTotalSums
+tests/test_spending_ask.py::TestTotal::test_item_counts_under_its_tag = TestTotalItemCountsUnderItsTag
+tests/test_spending_ask.py::test_prompt = TestSpendingPrompt
+tests/test_spending_ask.py::test_prompt_says_unknown_names_are_unknown = TestSpendingPromptSaysUnknownNamesAreUnknown

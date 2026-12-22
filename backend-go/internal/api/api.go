@@ -16,6 +16,7 @@ import (
 
 	"github.com/frankandreas/family-hub/go/hub"
 
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/ai"
 	_ "github.com/frankandreas/family-budget-dashboard/backend-go/internal/apierr" // its init makes Huma's own failures answer in the contract's shape
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/auth"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/config"
@@ -33,6 +34,10 @@ type Deps struct {
 	InventoryTransport http.RoundTripper
 	// InventoryTimeout is how long the inventory may take (0: Python's 5 seconds); a test gives a shorter one.
 	InventoryTimeout time.Duration
+	// AI asks the AI service (nil: the fake with RECEIPT_AI_FAKE=1, else Infomaniak over AITransport, nil: the
+	// default); a test gives its own.
+	AI          ai.Client
+	AITransport http.RoundTripper
 	// Now is the clock of the budget's rules (nil: the real one); tests fix it.
 	Now func() time.Time
 }
@@ -43,6 +48,7 @@ func NewHubClient() *hub.Client { return &hub.Client{DefaultAppKey: "budget"} }
 type server struct {
 	Deps
 	api huma.API
+	ai  *ai.Service
 	// routes are all of them, "GET /path"
 	routes []string
 }
@@ -123,7 +129,7 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 		deps.Auth = auth.New(deps.DB, deps.Hub)
 	}
 	mux := http.NewServeMux()
-	s := &server{Deps: deps}
+	s := &server{Deps: deps, ai: NewAIService(deps)}
 	s.api = huma.NewAPI(newConfig(), recorder{humago.NewAdapter(mux, ""), &s.routes})
 
 	s.api.UseMiddleware(s.onlyKnownKeys)
@@ -161,6 +167,8 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	s.wishRoutes()
 	s.exportRoutes()
 	s.inventoryRoutes()
+	s.receiptRoutes()
+	s.askRoutes()
 	// Objects that may be null, which Huma's nullable tag can't say of a reference
 	for name, field := range map[string]string{"Transaction": "state", "Asset": "purchase", "AssetDetail": "purchase"} {
 		properties := s.api.OpenAPI().Components.Schemas.Map()[name].Properties

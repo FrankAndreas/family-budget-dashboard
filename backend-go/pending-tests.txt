@@ -10,7 +10,6 @@ tests/test_rule_presets.py::test_presets_reuse_category_by_name — task 11
 tests/test_rule_presets.py::test_presets_skip_missing_default — task 11
 tests/test_rule_presets.py::test_presets_parents_only — task 11
 tests/test_rule_presets.py::test_presets_categorise_bank_texts — task 11
-tests/test_article_suggestions.py::test_ai_draft_takes_the_rule — task 9
 tests/test_article_suggestions.py::test_scanned_photo_opened_after_a_new_rule — task 10
 tests/test_transfers.py::TestImport::test_both_directions — task 11
 tests/test_transfers.py::TestImport::test_direction_case_and_spaces — task 11
