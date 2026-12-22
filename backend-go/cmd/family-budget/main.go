@@ -77,7 +77,7 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	// Make sure a fresh database has categories (transactions need one); the people come from the family hub
-	if err := seed.NewDatabase(ctx, conn, i18n.Of(ctx)); err != nil {
+	if err := seed.NewDatabase(ctx, conn, i18n.Default()); err != nil {
 		return fmt.Errorf("seeding the database: %w", err)
 	}
 	client := api.NewHubClient()

@@ -1,9 +1,10 @@
 package api_test
 
-// splits_api.py's /splits routes. Python tests them in test_common.py, which needs bookings (task 7).
+// splits_api.py's /splits routes, and test_common.py's tests of them that need no bookings.
 
 import (
 	"reflect"
+	"strconv"
 	"testing"
 
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/apitest"
@@ -44,6 +45,18 @@ func TestSplits(t *testing.T) {
 	refused(create("x", map[string]int{adminID: 50, mumID: 50, "kid": 0}), 400, "Give every parent a percentage")
 	refused(create("x", map[string]int{adminID: 50, mumID: 49}), 400, "The percentages must add up to 100")
 	refused(create("Zum Teil", half), 400, "A split with that name already exists")
+	// The same percentages in another order are no change (a Python dict's ==): the stored order stays
+	for _, again := range []apitest.Raw{
+		apitest.Raw(`{"name": "Zum Teil", "shares": {"` + adminID + `": 30, "` + mumID + `": 70}}`), body,
+	} {
+		if got := admin.Put(splits+"/"+id, again).Want(200); string(got.Body) != want {
+			t.Errorf("%s, want %s", got.Body, want)
+		}
+		if err := w.DB.QueryRow("SELECT shares FROM splits").Scan(&stored); err != nil ||
+			stored != `{"`+mumID+`": 70, "`+adminID+`": 30}` {
+			t.Errorf("%s %v", stored, err)
+		}
+	}
 	// Case counts, as in the database
 	create("zum teil", half).Want(200)
 	// Its own name is not taken
@@ -120,4 +133,83 @@ func TestSplitsAreForParents(t *testing.T) {
 			t.Errorf("%d %s", r.Status, r.Body)
 		}
 	}
+}
+
+// commonParents is test_common.py's fixture: mum and dad, the two parents once Admin is removed in the hub.
+type commonParents struct {
+	w            *apitest.World
+	mum, dad     apitest.Headers
+	mumID, dadID string
+}
+
+func twoCommonParents(t *testing.T) commonParents {
+	w := apitest.New(t)
+	p := commonParents{w: w, mum: w.Register("mum", "PARENT").Headers, dad: w.Register("dad", "PARENT").Headers}
+	w.RemoveFromHub(apitest.Admin)
+	p.mumID, p.dadID = w.UserID(p.mum, "mum"), w.UserID(p.mum, "dad")
+	return p
+}
+
+func (p commonParents) halves(mum int) map[string]int {
+	return map[string]int{p.mumID: mum, p.dadID: 100 - mum}
+}
+
+func TestCreateAndListSplits(t *testing.T) {
+	p := twoCommonParents(t)
+	created := p.w.CreateSplit(p.mum, "Equal", p.halves(50)).Want(200)
+	shares := created.JSON()["shares"].(map[string]any)
+	if len(shares) != 2 || shares[p.mumID] != 50.0 || shares[p.dadID] != 50.0 {
+		t.Errorf("%v", shares)
+	}
+	listed := p.w.Client(p.dad).Get(splits).Want(200).List()
+	if len(listed) != 1 || listed[0]["name"] != "Equal" {
+		t.Errorf("%v", listed)
+	}
+}
+
+func TestSplitValidation(t *testing.T) {
+	p := twoCommonParents(t)
+	bad := p.halves(50)
+	bad[p.dadID] = 40
+	p.w.CreateSplit(p.mum, "Bad sum", bad).Want(400)
+	p.w.CreateSplit(p.mum, "Missing", map[string]int{p.mumID: 100}).Want(400)
+	p.w.CreateSplit(p.mum, "Negative", p.halves(110)).Want(422)
+	p.w.CreateSplit(p.mum, "Equal", p.halves(50))
+	p.w.CreateSplit(p.mum, "Equal", p.halves(50)).Want(400)
+	for i, ratio := range []int{60, 70, 80} {
+		p.w.CreateSplit(p.mum, "S"+strconv.Itoa(i), p.halves(ratio)).Want(200)
+	}
+	p.w.CreateSplit(p.mum, "Fifth", p.halves(90)).Want(400)
+}
+
+func TestChildrenCannotUseSplits(t *testing.T) {
+	p := twoCommonParents(t)
+	teen := p.w.Register("teen", "CHILD").Headers
+	p.w.Client(teen).Get(splits).Want(403)
+	p.w.CreateSplit(teen, "Equal", p.halves(50)).Want(403)
+}
+
+func TestEditAndDeleteSplit(t *testing.T) {
+	p := twoCommonParents(t)
+	id := p.w.CreateSplit(p.mum, "Equal", p.halves(50)).Want(200).JSON()["id"].(string)
+	dad := p.w.Client(p.dad)
+	edited := dad.Put(splits+"/"+id, map[string]any{"name": "By income", "shares": p.halves(70)}).Want(200)
+	if edited.JSON()["shares"].(map[string]any)[p.mumID] != 70.0 {
+		t.Errorf("%s", edited.Body)
+	}
+	dad.Delete(splits + "/" + id).Want(200)
+	if listed := p.w.Client(p.mum).Get(splits).Want(200).List(); len(listed) != 0 {
+		t.Errorf("%v", listed)
+	}
+}
+
+func TestNewParentMustBeAddedWhenEditing(t *testing.T) {
+	p := twoCommonParents(t)
+	id := p.w.CreateSplit(p.mum, "Equal", p.halves(50)).Want(200).JSON()["id"].(string)
+	p.w.Register("grandma", "PARENT")
+	mum := p.w.Client(p.mum)
+	// Listing still works with the new parent missing
+	mum.Get(splits).Want(200)
+	// Saving requires a percent for every active parent
+	mum.Put(splits+"/"+id, map[string]any{"name": "Equal", "shares": p.halves(50)}).Want(400)
 }

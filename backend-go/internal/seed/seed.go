@@ -183,7 +183,8 @@ type Added struct {
 	Categories int `json:"categories"`
 }
 
-// AddPresets is rule_presets.add: the presets the family doesn't have yet (by text, ignoring case).
+// AddPresets is rule_presets.add: the presets the family doesn't have yet (by text, ignoring case). lang is the
+// language of the categories it makes: always DEFAULT_LANGUAGE (i18n.Default), never the person's.
 func AddPresets(ctx context.Context, tx *q.Queries, lang i18n.Lang) (added Added, err error) {
 	for _, key := range newCategories {
 		created, err := ensureCategory(ctx, tx, key, lang)

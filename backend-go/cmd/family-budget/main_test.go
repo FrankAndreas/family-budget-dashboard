@@ -440,23 +440,27 @@ func TestTheStopIsGivenEightSeconds(t *testing.T) {
 // As main.py: a new database gets the default categories and the preset import rules, in DEFAULT_LANGUAGE; a later
 // start adds nothing.
 func TestStartSeedsANewDatabase(t *testing.T) {
-	url := environment(t)
-	t.Setenv("DEFAULT_LANGUAGE", "de")
-	t.Cleanup(func() { i18n.SetDefault("de") })
-	captureLog(t)
-	for start := range 2 {
-		startedAndStopped(t)
-		conn := opened(t, url)
-		var categories, rules int
-		err := conn.QueryRow(`SELECT (SELECT count(*) FROM categories WHERE name IN ('Lebensmittel', 'Miete', 'Unsorted')),
-			(SELECT count(*) FROM import_rules)`).Scan(&categories, &rules)
-		if err != nil || categories != 3 || (start == 0) != (rules == len(seed.Presets)) || start == 1 && rules != 0 {
-			t.Errorf("start %d: %d categories, %d rules, %v", start, categories, rules, err)
-		}
-		// Deleted presets stay deleted
-		if _, err := conn.Exec("DELETE FROM import_rules"); err != nil {
-			t.Fatal(err)
-		}
-		conn.Close()
+	for _, c := range []struct{ lang, groceries, rent string }{{"de", "Lebensmittel", "Miete"}, {"en", "Groceries", "Rent"}} {
+		t.Run(c.lang, func(t *testing.T) {
+			url := environment(t)
+			t.Setenv("DEFAULT_LANGUAGE", c.lang)
+			t.Cleanup(func() { i18n.SetDefault("de") })
+			captureLog(t)
+			for start := range 2 {
+				startedAndStopped(t)
+				conn := opened(t, url)
+				var categories, rules int
+				err := conn.QueryRow(`SELECT (SELECT count(*) FROM categories WHERE name IN (?, ?, 'Unsorted')),
+					(SELECT count(*) FROM import_rules)`, c.groceries, c.rent).Scan(&categories, &rules)
+				if err != nil || categories != 3 || (start == 0) != (rules == len(seed.Presets)) || start == 1 && rules != 0 {
+					t.Errorf("start %d: %d categories, %d rules, %v", start, categories, rules, err)
+				}
+				// Deleted presets stay deleted
+				if _, err := conn.Exec("DELETE FROM import_rules"); err != nil {
+					t.Fatal(err)
+				}
+				conn.Close()
+			}
+		})
 	}
 }
