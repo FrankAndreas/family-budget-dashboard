@@ -1,6 +1,6 @@
 package api_test
 
-// tests/test_budget_issues.py (issues #131 and #134). test_items_only_of_people_one_sees waits in pending-tests.txt.
+// tests/test_budget_issues.py (issues #131 and #134).
 
 import (
 	"strings"
@@ -46,4 +46,16 @@ func TestParentCantEndAChildsPrivacy(t *testing.T) {
 	admin.Put(base+"/users/"+lenaID, map[string]any{"has_allowance": true})
 	w.Client(lena.Headers).Patch(base+"/me/privacy", map[string]any{"privacy_enabled": true}).Want(200)
 	admin.Put(base+"/users/"+lenaID, map[string]any{"privacy_enabled": false}).Want(403)
+}
+
+func TestItemsOnlyOfPeopleOneSees(t *testing.T) {
+	w := apitest.New(t)
+	admin := w.Client(w.AdminHeaders())
+	lena := w.Register("Lena", "CHILD")
+	lenaID := w.UserID(w.AdminHeaders(), "Lena")
+	admin.Put(base+"/users/"+lenaID, M{"has_allowance": true}).Want(200)
+	w.Client(lena.Headers).Patch(base+"/me/privacy", M{"privacy_enabled": true}).Want(200)
+	admin.Get(base + "/users/" + lenaID + "/items").Want(403)
+	kim := w.AddMember("Kim")
+	admin.Get(base + "/users/" + kim + "/items").Want(200)
 }

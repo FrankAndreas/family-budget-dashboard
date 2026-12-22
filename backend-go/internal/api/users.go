@@ -1,13 +1,14 @@
 package api
 
 // users_api.py and start_view.py: the family members as this app knows them (the hub has name, role and PIN), privacy
-// and sharing. DELETE /users/{user_id} comes with the removing of people.
+// and sharing, and deleting the data of the removed.
 
 import (
 	"context"
 	"database/sql"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"time"
 
@@ -20,6 +21,8 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/q"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/messages"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/ownership"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/people"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/privacy"
 )
 
@@ -129,6 +132,9 @@ func (s *server) userRoutes() {
 			return out, nil
 		})
 	huma.Register(s.api, s.loggedIn("removed_users", http.MethodGet, "/api/v1/users/removed"), s.removedUsers)
+	huma.Register(s.api, s.loggedIn("delete_user", http.MethodDelete, "/api/v1/users/{user_id}"), s.deleteUser)
+	huma.Register(s.api, s.parentsOnly("list_owned_items", http.MethodGet, "/api/v1/users/{user_id}/items"),
+		s.listOwnedItems)
 	huma.Register(s.api, s.loggedIn("update_privacy", http.MethodPatch, "/api/v1/me/privacy"), s.updatePrivacy)
 	huma.Register(s.api, s.loggedIn("get_shares", http.MethodGet, "/api/v1/shares"), s.getShares)
 	huma.Register(s.api, s.loggedIn("set_share", http.MethodPut, "/api/v1/shares/{grantee_id}"), s.setShare)
@@ -360,4 +366,100 @@ func (s *server) setShare(ctx context.Context, in *struct {
 		})
 	})
 	return &struct{ Body ShareSet }{in.Body}, err
+}
+
+// ItemDecision is where an investment or yearly bill goes: "owner:<user id>", "split:<split id>" or "delete".
+type ItemDecision struct {
+	Kind string `json:"kind" enum:"asset,planned"`
+	ID   string `json:"id"`
+	To   string `json:"to"`
+}
+
+// MemberRemoval is what a parent decided about the person's things.
+type MemberRemoval struct {
+	Items nonNull[[]ItemDecision] `json:"items,omitempty"`
+}
+
+// removalBody is MemberRemoval, or null as no body says (Optional in Python).
+type removalBody struct{ *MemberRemoval }
+
+// Schema implements huma.SchemaProvider.
+func (removalBody) Schema(r huma.Registry) *huma.Schema {
+	removal := r.Schema(reflect.TypeFor[MemberRemoval](), true, "")
+	return &huma.Schema{AnyOf: []*huma.Schema{removal, {Type: "null"}}}
+}
+
+// deleteUser deletes the data of someone the family hub no longer lists, in one transaction; the receipt files of
+// their bookings go after it. Their investments and yearly bills go where the parent decided (409 lists any without a
+// decision).
+func (s *server) deleteUser(ctx context.Context, in *struct {
+	UserID string       `path:"user_id"`
+	Body   *removalBody `required:"false"`
+}) (*userBody, error) {
+	if err := privacy.ParentsOnly(ctx, auth.From(ctx), "only_parents_delete_users"); err != nil {
+		return nil, err
+	}
+	var decisions []ownership.Decision
+	if in.Body != nil && in.Body.MemberRemoval != nil {
+		for _, d := range in.Body.Items.V {
+			decisions = append(decisions, ownership.Decision{Kind: d.Kind, ID: d.ID, To: d.To})
+		}
+	}
+	out := &userBody{}
+	var files []string
+	err := s.write(ctx, func(ctx context.Context, tx *q.Queries) error {
+		target, err := tx.UserByID(ctx, in.UserID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return messages.Error(ctx, http.StatusNotFound, "user_not_found", nil)
+		}
+		if err != nil {
+			return err
+		}
+		// Only people the family hub no longer lists: an active family member's data is never deleted by mistake
+		if target.IsActive.Bool {
+			return messages.Error(ctx, http.StatusConflict, "still_in_hub", nil)
+		}
+		out.Body = userOf(auth.FromRow(target))
+		if err := ownership.ApplyDecisions(ctx, tx, target.ID, decisions); err != nil {
+			return err
+		}
+		files, err = people.Delete(ctx, tx, target.ID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.removeFiles(files)
+	// Nothing is kept of the people as they were: the next request asks the hub again
+	s.Auth.People.Forget()
+	return out, nil
+}
+
+// listOwnedItems is what a person owns, for deciding where it goes when their data is deleted: of someone removed in
+// the family hub (any parent may delete their data), or of someone whose money this parent sees.
+func (s *server) listOwnedItems(ctx context.Context, in *struct {
+	UserID string `path:"user_id"`
+}) (*struct{ Body []ownership.OwnedItem }, error) {
+	out := &struct{ Body []ownership.OwnedItem }{}
+	err := db.InTx(ctx, s.DB, func(tx *q.Queries) error {
+		row, err := tx.UserByID(ctx, in.UserID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return messages.Error(ctx, http.StatusNotFound, "user_not_found", nil)
+		}
+		if err != nil {
+			return err
+		}
+		if !row.IsActive.Valid || row.IsActive.Bool {
+			level, err := privacy.Access(ctx, tx, auth.From(ctx), auth.FromRow(row))
+			if err != nil {
+				return err
+			}
+			if level == privacy.None {
+				return messages.Error(ctx, http.StatusForbidden, "no_access_to_person", nil)
+			}
+		}
+		out.Body, err = ownership.OwnedItems(ctx, tx, row.ID)
+		return err
+	})
+	return out, err
 }

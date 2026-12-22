@@ -1,0 +1,10 @@
+{
+  "cases": [
+    {"shares": [33, 33, 34], "expenses": [{"payer": 0, "amount": 0.01}], "balances": [0.0, 0.0, 0.0], "settlements": [], "after": [0.0, 0.0, 0.0]},
+    {"shares": [33, 33, 34], "expenses": [{"payer": 1, "amount": 33.33}], "balances": [-11.0, 22.33, -11.33], "settlements": [{"from": 2, "to": 1, "amount": 11.33}, {"from": 0, "to": 1, "amount": 11.0}], "after": [0.0, 0.0, 0.0]},
+    {"shares": [33, 33, 34], "expenses": [{"payer": 2, "amount": 100.1}], "balances": [-33.03, -33.03, 66.06], "settlements": [{"from": 0, "to": 2, "amount": 33.03}, {"from": 1, "to": 2, "amount": 33.03}], "after": [0.0, 0.0, 0.0]},
+    {"shares": [33, 33, 34], "expenses": [{"payer": 0, "amount": 0.01}, {"payer": 1, "amount": 33.33}, {"payer": 2, "amount": 100.1}], "balances": [-44.03, -10.7, 54.73], "settlements": [{"from": 0, "to": 2, "amount": 44.03}, {"from": 1, "to": 2, "amount": 10.7}], "after": [0.0, 0.0, 0.0]},
+    {"shares": [34, 33, 33], "expenses": [{"payer": 0, "amount": 100.1}, {"payer": 0, "amount": 100.1}, {"payer": 1, "amount": 0.01}, {"payer": 2, "amount": 33.33}], "balances": [120.79, -77.06, -43.73], "settlements": [{"from": 1, "to": 0, "amount": 77.06}, {"from": 2, "to": 0, "amount": 43.73}], "after": [0.0, 0.0, 0.0]},
+    {"shares": [50, 25, 25], "expenses": [{"payer": 1, "amount": 0.01}, {"payer": 2, "amount": 0.01}, {"payer": 0, "amount": 33.33}, {"payer": 1, "amount": 100.1}], "balances": [-33.41, 66.75, -33.34], "settlements": [{"from": 0, "to": 1, "amount": 33.41}, {"from": 2, "to": 1, "amount": 33.34}], "after": [0.0, 0.0, 0.0]}
+  ]
+}

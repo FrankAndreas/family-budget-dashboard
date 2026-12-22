@@ -5,12 +5,17 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/validation"
+
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/stored"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/finance"
 )
 
 // strip is pydantic's strip_whitespace: Unicode's White_Space, so not U+001C to U+001F, which Python's str.strip takes.
@@ -87,3 +92,47 @@ func orNull(value *string) (out nullString) {
 	}
 	return out
 }
+
+// dayText is pydantic's date from a text: a day, or a day and time at midnight (numbers, its timestamps, are not
+// taken).
+type dayText struct{ stored.Date }
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (d *dayText) UnmarshalJSON(raw []byte) error {
+	var text string
+	if err := json.Unmarshal(raw, &text); err != nil {
+		return err
+	}
+	day, err := queryDay(text)
+	if err != nil {
+		return errors.New("not a date")
+	}
+	d.Time = day
+	return nil
+}
+
+// Schema implements huma.SchemaProvider.
+func (dayText) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{Type: huma.TypeString, Format: "date"}
+}
+
+// personAmounts is {person's id: francs}, in the order it was added up.
+type personAmounts struct{ finance.Amounts }
+
+// Schema implements huma.SchemaProvider.
+func (personAmounts) Schema(huma.Registry) *huma.Schema {
+	return &huma.Schema{Type: huma.TypeObject, AdditionalProperties: &huma.Schema{Type: huma.TypeNumber}}
+}
+
+// naiveTime is a stored time as answered by routes Python gives no zone: with the microseconds only when there are
+// some.
+func naiveTime(t time.Time) string { return strings.TrimSuffix(utcTime(t), "Z") }
+
+// Deleted is the answer of a deletion that names what went.
+type Deleted struct {
+	Deleted string `json:"deleted"`
+}
+
+type deletedBody struct{ Body Deleted }
+
+func deleted(id string) *deletedBody { return &deletedBody{Deleted{id}} }

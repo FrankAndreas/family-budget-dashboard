@@ -38,7 +38,7 @@ from python_multipart.multipart import parse_options_header  # noqa: E402
 from app import bank_csv, crud, database, emails, emails_api, finance, i18n, messages, models, money, names  # noqa: E402
 from app import privacy, reports  # noqa: E402
 from app import attachments, categories_api, ibans, receipt_ai, rule_presets, schemas  # noqa: E402
-from app import items as item_rules, month_check, reconcile  # noqa: E402
+from app import items as item_rules, month_check, reconcile, users_api  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
@@ -975,6 +975,294 @@ def datetimes():
             stored = None
         cases.append({"in": text, "stored": stored})
     return {"cases": cases}
+
+
+@table("api/testdata/settling.json")
+def settling():
+    """Balances of amounts that don't divide evenly among three parents, settled as the Common tab proposes (the one
+    who owes most pays the one owed most) until nobody is left, and the balances after."""
+    cases = []
+    for shares, paid in [
+        ([33, 33, 34], [(0, 0.01)]),
+        ([33, 33, 34], [(1, 33.33)]),
+        ([33, 33, 34], [(2, 100.10)]),
+        ([33, 33, 34], [(0, 0.01), (1, 33.33), (2, 100.10)]),
+        ([34, 33, 33], [(0, 100.10), (0, 100.10), (1, 0.01), (2, 33.33)]),
+        ([50, 25, 25], [(1, 0.01), (2, 0.01), (0, 33.33), (1, 100.10)]),
+    ]:
+        percents = dict(enumerate(shares))
+        expenses = [(payer, amount, percents) for payer, amount in paid]
+        settlements = []
+
+        def net():
+            found = finance.balances(expenses, settlements)
+            return [found.get(person, 0.0) for person in range(3)]
+
+        before = net()
+        for _ in range(10):
+            now = net()
+            debtor, creditor = now.index(min(now)), now.index(max(now))
+            owed = money.cents(min(-now[debtor], now[creditor]))
+            if owed <= 0:
+                break
+            settlements.append((debtor, creditor, owed))
+        cases.append(
+            {
+                "shares": shares,
+                "expenses": [{"payer": payer, "amount": amount} for payer, amount in paid],
+                "balances": before,
+                "settlements": [{"from": a, "to": b, "amount": amount} for a, b, amount in settlements],
+                "after": net(),
+            }
+        )
+    return {"cases": cases}
+
+
+def removal_setup():
+    """An invented family in which dad and kim, both removed in the hub, have something of everything."""
+    out = []
+
+    def row(table_name, **values):
+        columns = ", ".join(f'"{name}"' for name in values)
+        literals = ", ".join(
+            "NULL" if v is None else str(v) if isinstance(v, int) else "'" + v.replace("'", "''") + "'"
+            for v in values.values()
+        )
+        out.append(f"INSERT INTO {table_name} ({columns}) VALUES ({literals})")
+
+    day, at = "2026-09-01", "2026-09-01 12:00:00.000000"
+    settings = '{"language": "en", "theme": "aurora"}'
+    people = [
+        ("admin", "Admin", 1, "PARENT", 1, 1),
+        ("mum", "mum", 2, "PARENT", 1, 1),
+        ("dad", "dad", 3, "PARENT", 1, 0),
+        ("kim", "Kim", 4, "CHILD", 0, 0),
+    ]
+    for person, name, hub_id, role, allowance, active in people:
+        row("users", id=person, username=name, hub_id=hub_id, role=role, has_allowance=allowance, privacy_enabled=0,
+            is_active=active, settings=settings, failed_logins=0, lockouts=0, wrong_pins=0, token_version=0)
+    row("categories", id="food", name="Food", type="EXPENSE", is_global=1)
+    row("categories", id="settle", name="Settle up", type="TRANSFER", is_global=1, system_key="SETTLE_UP")
+    for tag in ("velo", "garden"):
+        row("tags", id=tag, name=tag)
+    row("splits", id="half", name="Half", shares='{"dad": 50, "mum": 50}')
+    row("splits", id="three", name="Three", shares='{"mum": 50, "dad": 30, "admin": 20}')
+    row("splits", id="others", name="Others", shares='{"mum": 50, "admin": 50}')
+    row("splits", id="alone", name="Alone", shares='{"dad": 100}')
+    for account, owner in [("a-admin", "admin"), ("a-mum", "mum"), ("a-dad", "dad"), ("a-dad2", "dad")]:
+        row("accounts", id=account, user_id=owner, name=account, type="BANK")
+    for asset, owner, split, kind in [
+        ("car", "dad", None, "PURCHASE"),
+        ("tv", "dad", None, "LEASE"),
+        ("bike", "kim", None, "PURCHASE"),
+        ("roof", None, "half", "PURCHASE"),
+        ("piano", "mum", None, "PURCHASE"),
+    ]:
+        row("assets", id=asset, name=asset.title(), price=120000, purchase_date=day, lifespan_years=8, owner_id=owner,
+            split_id=split, kind=kind)
+    row("asset_tags", asset_id="car", tag_id="velo")
+    row("asset_tags", asset_id="tv", tag_id="garden")
+    row("asset_tags", asset_id="bike", tag_id="velo")
+
+    def booking(ident, account, amount, **more):
+        values = {"id": ident, "account_id": account, "category_id": "food", "amount": amount, "date": at} | more
+        values.setdefault("split_shares", "null")
+        row("transactions", **values)
+
+    halves = '{"dad": 50, "mum": 50}'
+    booking("t-dad-shared", "a-dad", -1000, split_id="half", split_shares=halves)
+    booking("t-dad-receipt", "a-dad", -700)
+    booking("t-dad-car", "a-dad2", -500, asset_id="car")
+    booking("t-mum-shared", "a-mum", -2000, split_id="half", split_shares=halves)
+    booking("t-mum-receipt", "a-mum", -900, split_shares='{"dad": 30, "mum": 70}')
+    booking("t-mum-kim", "a-mum", -300, member_id="kim", description="Jacke")
+    booking("t-mum-car", "a-mum", -120000, asset_id="car", asset_purchase=1)
+    booking("t-mum-tv", "a-mum", -4000, asset_id="tv", asset_purchase=1)
+    booking("t-mum-bike", "a-mum", -100, asset_id="bike")
+    booking("t-admin", "a-admin", -100, split_id="three", split_shares='{"mum": 50, "dad": 30, "admin": 20}')
+    for ident, account, amount in [
+        ("s1-out", "a-dad", -5000),
+        ("s1-in", "a-mum", 5000),
+        ("s2-out", "a-mum", -600),
+        ("s2-in", "a-admin", 600),
+        ("s3-out", "a-mum", -700),
+        ("s3-in", "a-dad", 700),
+    ]:
+        booking(ident, account, amount, category_id="settle", split_shares=None)
+    for ident, sender, receiver, amount in [("s1", "dad", "mum", 5000), ("s2", "mum", "admin", 600),
+                                            ("s3", "mum", "dad", 700)]:
+        row("settlements", id=ident, from_user_id=sender, to_user_id=receiver, amount=amount, date=at,
+            from_transaction_id=f"{ident}-out", to_transaction_id=f"{ident}-in")
+    for item, transaction, position, person in [
+        ("i1", "t-dad-receipt", 0, "mum"),
+        ("i2", "t-dad-receipt", 1, "kim"),
+        ("i3", "t-mum-receipt", 0, "dad"),
+        ("i4", "t-mum-receipt", 1, "kim"),
+        ("i5", "t-mum-receipt", 2, "mum"),
+        ("i6", "t-mum-receipt", 3, None),
+    ]:
+        row("transaction_items", id=item, transaction_id=transaction, position=position, name=item, amount=100,
+            category_id="food", person_id=person)
+        row("transaction_item_tags", item_id=item, tag_id="velo")
+    for ident, transaction, owner in [
+        ("f-dad-own", "t-dad-shared", "dad"),
+        ("f-dad-by-mum", "t-dad-receipt", "mum"),
+        ("f-mum-by-dad", "t-mum-shared", "dad"),
+        ("f-settlement", "s1-out", "dad"),
+        ("f-pending-dad", None, "dad"),
+        ("f-pending-mum", None, "mum"),
+        ("f-mum-kim", "t-mum-kim", "kim"),
+    ]:
+        row("attachments", id=ident, transaction_id=transaction, owner_id=owner, filename="beleg.png",
+            content_type="image/png", size=3, sha256=ident, created_at=at)
+    row("bank_rows", id="row-linked", account_id="a-mum", transaction_id="t-mum-shared", booked_on=day, text="x",
+        amount=-2000, reference="ref-1", imported_at=at)
+    row("bank_rows", id="row-open", account_id="a-mum", booked_on=day, text="y", amount=-100, reference="ref-2",
+        imported_at=at)
+    for ident, person, booked in [("mail-dad", "dad", at), ("mail-mum", "mum", None), ("mail-kim", "kim", None)]:
+        row("inbox_mails", id=ident, person_id=person, from_addr="a@example.ch", subject="x", received_at=at,
+            message_id=ident, attachment_names="[]", size=3, sha256=ident, booked_at=booked)
+    for ident, person, booked in [("photo-dad", "dad", None), ("photo-booked", "dad", at), ("photo-mum", "mum", None)]:
+        row("inbox_photos", id=ident, person_id=person, taken_at=at, size=3, sha256=ident, read_state="waiting",
+            booked_at=booked)
+    for person in ("dad", "kim", "mum"):
+        row("receipt_reads", id=f"read-{person}", user_id=person, read_at=at)
+        row("user_emails", id=f"mail-of-{person}", user_id=person, address=f"{person}@example.ch")
+    for cost, owner, split, frequency in [
+        ("phone", "dad", None, "YEARLY"),
+        ("club", "kim", None, "YEARLY"),
+        ("rent", None, "half", "MONTHLY"),
+        ("own", "mum", None, "YEARLY"),
+    ]:
+        row("planned_costs", id=cost, name=cost.title(), category_id="food", amount=30000, frequency=frequency,
+            due_month=3, owner_id=owner, split_id=split)
+    for ident, person, category, tag in [
+        ("b-dad", "dad", "food", None),
+        ("b-dad-tag", "dad", None, "velo"),
+        ("b-kim", "kim", "food", None),
+        ("b-mum", "mum", "food", None),
+    ]:
+        row("budgets", id=ident, user_id=person, category_id=category, tag_id=tag, period="MONTHLY", limit=10000)
+    for ident, owner, split in [("w-dad", "dad", None), ("w-kim", "kim", None), ("w-half", None, "half"),
+                                ("w-mum", "mum", None)]:
+        row("wishes", id=ident, name=ident, owner_id=owner, split_id=split, position=1, created_at=at)
+    for ident, owner, grantee, level in [
+        ("sh1", "dad", "mum", "VIEW"),
+        ("sh2", "mum", "dad", "EDIT"),
+        ("sh3", "kim", "dad", "NONE"),
+        ("sh4", "admin", "mum", "VIEW"),
+    ]:
+        row("shares", id=ident, owner_id=owner, grantee_id=grantee, level=level)
+    row("article_rules", id="rule", name="Brot", name_key="brot", category_id="food", created_at=at)
+    row("article_rule_tags", rule_id="rule", tag_id="velo")
+    row("article_rule_suggestions", id="suggestion", name="Milch", name_key="milch", category_id="food", created_at=at,
+        updated_at=at)
+    row("article_rule_suggestion_tags", suggestion_id="suggestion", tag_id="garden")
+    row("import_rules", id="import", text="coop", category_id="food", created_at=at, receipt_expected=0)
+    return out
+
+
+@table("api/testdata/removal.json")
+def removal():
+    """What DELETE /users/{id} leaves in every table (of the schema the Go backend creates), and what it answers."""
+    from sqlalchemy.exc import IntegrityError
+
+    schema = (INTERNAL / "db" / "create_0024.sql").read_text(encoding="utf-8")
+    setup = removal_setup()
+
+    def decide(*decisions):
+        return {"items": [{"kind": kind, "id": ident, "to": to} for kind, ident, to in decisions]}
+
+    good = [("asset", "car", "owner:mum"), ("asset", "tv", "delete"), ("planned", "phone", "split:half")]
+    bad = lambda to: decide(*good[:2], ("planned", "phone", to))  # noqa: E731
+    cases = [
+        {
+            "name": "dad, then kim",
+            "setup": [],
+            "steps": [
+                ("admin", None),
+                ("mum", None),
+                ("nobody", None),
+                ("dad", None),
+                ("dad", decide(*good[:1])),
+                ("dad", bad("owner:dad")),
+                ("dad", bad("owner:nobody")),
+                ("dad", bad("split:nope")),
+                ("dad", bad("delete:")),
+                ("dad", bad("")),
+                # Items of others are not asked about; the last decision of an item counts
+                ("dad", decide(("planned", "phone", "nonsense"), ("asset", "piano", "delete"), *good)),
+                ("kim", decide(("asset", "bike", "delete"), ("planned", "club", "owner:mum"))),
+                ("kim", None),
+            ],
+        },
+        {
+            "name": "imported bank lines stop the removal",
+            "setup": [
+                "INSERT INTO bank_rows (id, account_id, booked_on, text, amount, reference, imported_at) VALUES "
+                "('row-dad', 'a-dad', '2026-09-01', 'z', -100, 'ref-3', '2026-09-01 12:00:00.000000')"
+            ],
+            "steps": [("dad", decide(*good))],
+        },
+        {
+            "name": "an asset given to a child, a bill to the other removed person",
+            "setup": [],
+            "steps": [("dad", decide(("asset", "car", "owner:kim"), ("asset", "tv", "split:alone"),
+                                     ("planned", "phone", "owner:kim")))],
+        },
+    ]
+    i18n.set_current("en")
+    tables = []
+    for number, case in enumerate(cases):
+        path = Path(_scratch.name) / f"removal-{number}.db"
+        path.unlink(missing_ok=True)
+        engine = create_engine(f"sqlite:///{path}")
+        database.enable_foreign_keys(engine)
+        with engine.begin() as connection:
+            for statement in schema.split(";\n"):
+                if statement.strip() and not statement.strip().startswith("--") or "CREATE" in statement:
+                    connection.exec_driver_sql(statement)
+            for statement in setup + case["setup"]:
+                connection.exec_driver_sql(statement)
+            tables = sorted(
+                name
+                for [name] in connection.exec_driver_sql("SELECT name FROM sqlite_master WHERE type = 'table'")
+                if name != "alembic_version"
+            )
+
+        def dump():
+            found = {}
+            with engine.connect() as connection:
+                for name in tables:
+                    columns = sorted(c[1] for c in connection.exec_driver_sql(f"PRAGMA table_info({name})"))
+                    quoted = " || '|' || ".join(f'quote("{column}")' for column in columns)
+                    query = f"SELECT {quoted} FROM {name} ORDER BY 1"
+                    found[name] = [line for [line] in connection.exec_driver_sql(query)]
+            return found
+
+        steps = []
+        for person, body in case["steps"]:
+            step = {"person": person, "body": body}
+            with Session(engine) as db:
+                admin = db.query(models.User).filter(models.User.id == "admin").one()
+                try:
+                    removed = users_api.delete_user(
+                        person, None if body is None else schemas.MemberRemoval(**body), admin, db
+                    )
+                    step["status"] = 200
+                    step["answer"] = schemas.User.model_validate(removed).model_dump(mode="json")
+                except HTTPException as error:
+                    step["status"] = error.status_code
+                    step["answer"] = {"detail": error.detail}
+                except IntegrityError:
+                    step["status"] = 500
+                    step["answer"] = None
+            step["tables"] = dump()
+            steps.append(step)
+        case["steps"] = steps
+        engine.dispose()
+    i18n.set_current(None)
+    return {"setup": setup, "tables": tables, "cases": cases}
 
 
 def main(wanted):

@@ -148,9 +148,15 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	s.transactionRoutes()
 	s.bankRowRoutes()
 	s.monthCheckRoutes()
-	// A booking's state may be null, which Huma's nullable tag can't say of a reference
-	properties := s.api.OpenAPI().Components.Schemas.Map()["Transaction"].Properties
-	properties["state"] = &huma.Schema{AnyOf: []*huma.Schema{properties["state"], {Type: "null"}}}
+	s.assetRoutes()
+	s.plannedCostRoutes()
+	s.commonRoutes()
+	s.childCostRoutes()
+	// Objects that may be null, which Huma's nullable tag can't say of a reference
+	for name, field := range map[string]string{"Transaction": "state", "Asset": "purchase", "AssetDetail": "purchase"} {
+		properties := s.api.OpenAPI().Components.Schemas.Map()[name].Properties
+		properties[field] = &huma.Schema{AnyOf: []*huma.Schema{properties[field], {Type: "null"}}}
+	}
 	paths := s.api.OpenAPI().Paths
 	paths["/"] = paths["/{$}"]
 	delete(paths, "/{$}")

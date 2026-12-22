@@ -74,3 +74,15 @@ func TestSwitchingAllowance(t *testing.T) {
 	dad := w.UserID(mum, "dad")
 	w.Client(mum).Put(base+"/users/"+dad, M{"has_allowance": false}).Want(400)
 }
+
+func TestDeletingChildKeepsTaggedExpense(t *testing.T) {
+	f := newFamily(t)
+	w := f.w
+	expense := w.AddTransaction(f.mum, f.mumAccount, w.CategoryID("Clothing"), 20, M{"member_id": f.timmy}).Want(200).JSON()
+	w.RemoveIDFromHub(f.timmy)
+	w.Client(f.mum).Delete(base + "/users/" + f.timmy).Want(200)
+	kept := byID(listedTx(w, f.mum, f.mumAccount, ""))[expense["id"].(string)]
+	if kept == nil || kept["member_id"] != nil {
+		t.Errorf("%v", kept)
+	}
+}

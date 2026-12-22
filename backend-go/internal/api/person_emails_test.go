@@ -1,7 +1,6 @@
 package api_test
 
-// tests/test_person_emails.py: the family members' e-mail addresses (issue #57). test_removing_a_person_removes_their
-// addresses waits in pending-tests.txt.
+// tests/test_person_emails.py: the family members' e-mail addresses (issue #57).
 
 import (
 	"context"
@@ -130,5 +129,18 @@ func TestPersonFor(t *testing.T) {
 	w.Exec("UPDATE users SET is_active = 0 WHERE username = 'mum'")
 	if person, err := emails.PersonFor(ctx, tx, "mum@example.ch"); err != nil || person != nil {
 		t.Errorf("%v %v", person, err)
+	}
+}
+
+func TestRemovingAPersonRemovesTheirAddresses(t *testing.T) {
+	w := apitest.New(t)
+	mum := w.Register("mum", "PARENT").Headers
+	w.Register("dad", "PARENT")
+	dad := w.UserID(mum, "dad")
+	addEmail(w, mum, dad, "dad@example.ch").Want(200)
+	w.RemoveIDFromHub(dad)
+	w.Client(mum).Delete(base + "/users/" + dad).Want(200)
+	if got := listed(w, mum); len(got) != 0 {
+		t.Errorf("%v", got)
 	}
 }

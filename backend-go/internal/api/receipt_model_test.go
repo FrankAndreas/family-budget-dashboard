@@ -1,7 +1,6 @@
 package api_test
 
-// tests/test_receipt_model.py (issue #56): what goes when a booking, account or person goes. Deleting a booking and
-// removing a person wait in pending-tests.txt.
+// tests/test_receipt_model.py (issue #56): what goes when a booking, account or person goes.
 
 import (
 	"testing"
@@ -49,5 +48,19 @@ func TestDeletingAnAccountWithItemizedBookings(t *testing.T) {
 	w.Client(mum).Delete(base + "/accounts/" + account).Want(200)
 	if got := receiptCounts(w); got != [4]int{0, 0, 0, 2} {
 		t.Error(got)
+	}
+}
+
+func TestRemovingAPersonClearsTheirItems(t *testing.T) {
+	w := apitest.New(t)
+	admin := w.AdminHeaders()
+	w.AddMember("kid")
+	kid := w.UserID(admin, "kid")
+	tx := itemizedBooking(w, w.CreateAccount(admin, "Bank"))
+	w.Exec("UPDATE transaction_items SET person_id = ? WHERE transaction_id = ? AND name = 'Velo-Hose'", kid, tx)
+	w.RemoveIDFromHub(kid)
+	w.Client(admin).Do("DELETE", base+"/users/"+kid, M{"items": []M{}}).Want(200)
+	if count(w, "transaction_items") != 2 || count(w, "transaction_items WHERE person_id IS NOT NULL") != 0 {
+		t.Error("items")
 	}
 }

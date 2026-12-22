@@ -97,3 +97,14 @@ func TestChildCanHideFromOneParent(t *testing.T) {
 		}
 	}
 }
+
+func TestDeletingParentRemovesTheirShares(t *testing.T) {
+	w := apitest.New(t)
+	p := twoParents(w)
+	share(w, p.dad, p.mumID, "VIEW").Want(200)
+	w.RemoveIDFromHub(p.dadID)
+	w.Client(p.mum).Delete(base + "/users/" + p.dadID).Want(200)
+	if got := w.Client(p.mum).Get(base + "/shares").Want(200).List(); len(got) != 0 {
+		t.Errorf("%v", got)
+	}
+}
