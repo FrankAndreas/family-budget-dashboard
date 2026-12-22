@@ -30,7 +30,9 @@ os.environ["DEFAULT_LANGUAGE"] = "de"
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app import bank_csv, crud, finance, i18n, messages, models, money, names, reports  # noqa: E402
+from fastapi import HTTPException  # noqa: E402
+from app import bank_csv, crud, database, emails, emails_api, finance, i18n, messages, models, money, names  # noqa: E402
+from app import privacy, reports  # noqa: E402
 
 TABLES = {}
 
@@ -365,6 +367,8 @@ def casefold():
     return {
         "texts": [{"in": t, "casefold": t.casefold(), "strip": t.strip(), "key": names.key(t)} for t in texts],
         "folds": [[ord(c), c.casefold()] for c in code_points() if c.casefold() != c],
+        "lowers": [[ord(c), c.lower()] for c in code_points() if c.lower() != c],
+        "lowered": [{"in": t, "lower": t.lower()} for t in [*texts, "ΟΔΟΣ Σ ΑΣ'Α ΑΣ.", "İİ I\u0307"]],
         "spaces": [ord(c) for c in code_points() if not c.strip()],
         "unassigned": unassigned(),
     }
@@ -416,6 +420,117 @@ def category_names():
         cases.append(case)
     i18n.set_current(None)
     return {"categories": cases}
+
+
+@table("emails/testdata/addresses.json")
+def addresses():
+    """An e-mail address as stored (emails.normalize) and whether emails_api takes it."""
+    texts = ["  Mum@Example.CH ", "mum@example.ch", "not-an-address", "a@b", "two words@example.ch", "", "@example.ch"]
+    texts += ["a@.ch", "a@b.", "a@.", "a@..", "a@b..c", "a@@b.ch", "a@b@c.ch", "a@b.ch\n", "\ta@b.ch\r\n", "a b@c.ch"]
+    texts += ["a\u00a0b@c.ch", "a\u001cb@c.ch", "\u001ca@b.ch\u3000", "a@b\u2003.ch", "a@b.c h", "ÄNNE@Müller.CH"]
+    texts += ["İ@EXAMPLE.CH", "ΟΔΟΣ@ΟΔΟΣ.GR", "a\u200b@b.ch", ".@..b", "a@b.ch.", "<a@b.ch>"]
+    cases = []
+    for text in texts:
+        address = emails.normalize(text)
+        cases.append({"in": text, "address": address, "ok": bool(emails_api.ADDRESS.match(address))})
+    return {"cases": cases}
+
+
+@table("people/testdata/settings.json")
+def settings():
+    """users.settings as the hub sync leaves it (hub_people._apply), stored as SQLAlchemy's JSON column writes it."""
+    before = [
+        None,
+        {},
+        {"language": "de", "theme": "aurora"},
+        {"theme": "pastel", "other": 1, "language": "en"},
+        {"z": 4.0, "a": [1, 2.5, 1e-05, None, True], "language": "de", "nested": {"b": "Zürich 😀", "a": {}}},
+        {"note": 'a "b" \\ c\n', "big": 12345678901234567890, "theme": None},
+    ]
+    cases = []
+    for old in before:
+        for language, theme in [("en", "aurora"), ("de", "daely")]:
+            new = {**(old or {}), "language": language, "theme": theme}
+            stored = json.dumps(old)
+            cases.append({"old": stored, "language": language, "theme": theme, "new": json.dumps(new)})
+    return {"cases": cases}
+
+
+@table("privacy/testdata/access.json")
+def access():
+    """privacy.py for every combination of who asks, whose money it is, and what was shared."""
+    models.Base.metadata.create_all(bind=database.engine)
+    i18n.set_current("en")
+    flags = (True, False)
+
+    def refusal(check, *args):
+        try:
+            check(*args)
+        except HTTPException as error:
+            return [error.status_code, error.detail]
+        return [200, ""]
+
+    def case(me, target, share, is_self):
+        with database.SessionLocal() as db:
+            for model in (models.Share, models.Account, models.User):
+                db.query(model).delete()
+            rows = {"me": me} if is_self else {"me": me, "target": target}
+            for key, values in rows.items():
+                db.add(models.User(id=key, username=key, role=models.UserRole(values["role"])))
+            db.commit()
+            # Set afterwards: an insert would put the column's default in the place of a None
+            for key, values in rows.items():
+                db.query(models.User).filter(models.User.id == key).update(
+                    {name: values[name] for name in ("has_allowance", "privacy_enabled", "is_active")}
+                )
+            whose = "me" if is_self else "target"
+            db.add(models.Account(id="account", user_id=whose, name="Bank", type=models.AccountType.BANK))
+            db.add(models.Account(id="nobodys", user_id=None, name="Old", type=models.AccountType.BANK))
+            if share:
+                db.add(models.Share(owner_id=whose, grantee_id="me", level=share))
+            if not is_self:
+                # The other way round says nothing about what "me" may do
+                db.add(models.Share(owner_id="me", grantee_id="target", level="EDIT"))
+            db.commit()
+            asking = db.query(models.User).filter(models.User.id == "me").one()
+            asked = db.query(models.User).filter(models.User.id == whose).one()
+            return {
+                "me": me,
+                "target": target,
+                "share": share or "",
+                "self": is_self,
+                "level": privacy.access_level(db, asking, asked) or "",
+                "list": privacy.can_list_user(asking, asked),
+                "read_user": refusal(privacy.check_user_access, db, asking, whose),
+                "write_user": refusal(privacy.check_user_access, db, asking, whose, True),
+                "read_account": refusal(privacy.check_account_access, db, asking, "account"),
+                "write_account": refusal(privacy.check_account_access, db, asking, "account", True),
+                "read_nobodys": refusal(privacy.check_account_access, db, asking, "nobodys"),
+                "missing_user": refusal(privacy.check_user_access, db, asking, "gone"),
+                "missing_account": refusal(privacy.check_account_access, db, asking, "gone"),
+                "accounts": sorted(a.id for a in privacy.get_accessible_accounts(db, asking)),
+                "parents": sorted(u.id for u in privacy.active_parents(db)),
+            }
+
+    def person(role, allowance, private, active):
+        return {"role": role, "has_allowance": allowance, "privacy_enabled": private, "is_active": active}
+
+    askers = [person("PARENT", True, False, True), person("CHILD", True, False, True)]
+    askers += [person("CHILD", False, False, True), person("PARENT", False, True, True)]
+    targets = [
+        person(role, allowance, private, active)
+        for role in ("PARENT", "CHILD")
+        for allowance in flags
+        for private in flags
+        for active in flags
+    ]
+    # Rows with NULL columns, as an old database may have them
+    targets += [person("CHILD", None, False, True), person("CHILD", True, None, True), person("CHILD", True, False, None)]
+    targets += [person("PARENT", True, False, None)]
+    cases = [case(me, target, share, False) for me in askers for target in targets for share in (None, "NONE", "VIEW", "EDIT")]
+    cases += [case(me, me, share, True) for me in askers for share in (None, "NONE")]
+    i18n.set_current(None)
+    return {"cases": cases}
 
 
 # What the messages' placeholders are filled with: every name the catalog uses

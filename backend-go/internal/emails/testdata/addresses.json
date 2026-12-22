@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {"in": "  Mum@Example.CH ", "address": "mum@example.ch", "ok": true},
+    {"in": "mum@example.ch", "address": "mum@example.ch", "ok": true},
+    {"in": "not-an-address", "address": "not-an-address", "ok": false},
+    {"in": "a@b", "address": "a@b", "ok": false},
+    {"in": "two words@example.ch", "address": "two words@example.ch", "ok": false},
+    {"in": "", "address": "", "ok": false},
+    {"in": "@example.ch", "address": "@example.ch", "ok": false},
+    {"in": "a@.ch", "address": "a@.ch", "ok": false},
+    {"in": "a@b.", "address": "a@b.", "ok": false},
+    {"in": "a@.", "address": "a@.", "ok": false},
+    {"in": "a@..", "address": "a@..", "ok": false},
+    {"in": "a@b..c", "address": "a@b..c", "ok": true},
+    {"in": "a@@b.ch", "address": "a@@b.ch", "ok": false},
+    {"in": "a@b@c.ch", "address": "a@b@c.ch", "ok": false},
+    {"in": "a@b.ch\n", "address": "a@b.ch", "ok": true},
+    {"in": "\ta@b.ch\r\n", "address": "a@b.ch", "ok": true},
+    {"in": "a b@c.ch", "address": "a b@c.ch", "ok": false},
+    {"in": "a\u00a0b@c.ch", "address": "a\u00a0b@c.ch", "ok": false},
+    {"in": "a\u001cb@c.ch", "address": "a\u001cb@c.ch", "ok": false},
+    {"in": "\u001ca@b.ch\u3000", "address": "a@b.ch", "ok": true},
+    {"in": "a@b\u2003.ch", "address": "a@b\u2003.ch", "ok": false},
+    {"in": "a@b.c h", "address": "a@b.c h", "ok": false},
+    {"in": "\u00c4NNE@M\u00fcller.CH", "address": "\u00e4nne@m\u00fcller.ch", "ok": true},
+    {"in": "\u0130@EXAMPLE.CH", "address": "i\u0307@example.ch", "ok": true},
+    {"in": "\u039f\u0394\u039f\u03a3@\u039f\u0394\u039f\u03a3.GR", "address": "\u03bf\u03b4\u03bf\u03c2@\u03bf\u03b4\u03bf\u03c3.gr", "ok": true},
+    {"in": "a\u200b@b.ch", "address": "a\u200b@b.ch", "ok": true},
+    {"in": ".@..b", "address": ".@..b", "ok": true},
+    {"in": "a@b.ch.", "address": "a@b.ch.", "ok": true},
+    {"in": "<a@b.ch>", "address": "<a@b.ch>", "ok": true}
+  ]
+}

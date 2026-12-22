@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {"old": "null", "language": "en", "theme": "aurora", "new": "{\"language\": \"en\", \"theme\": \"aurora\"}"},
+    {"old": "null", "language": "de", "theme": "daely", "new": "{\"language\": \"de\", \"theme\": \"daely\"}"},
+    {"old": "{}", "language": "en", "theme": "aurora", "new": "{\"language\": \"en\", \"theme\": \"aurora\"}"},
+    {"old": "{}", "language": "de", "theme": "daely", "new": "{\"language\": \"de\", \"theme\": \"daely\"}"},
+    {"old": "{\"language\": \"de\", \"theme\": \"aurora\"}", "language": "en", "theme": "aurora", "new": "{\"language\": \"en\", \"theme\": \"aurora\"}"},
+    {"old": "{\"language\": \"de\", \"theme\": \"aurora\"}", "language": "de", "theme": "daely", "new": "{\"language\": \"de\", \"theme\": \"daely\"}"},
+    {"old": "{\"theme\": \"pastel\", \"other\": 1, \"language\": \"en\"}", "language": "en", "theme": "aurora", "new": "{\"theme\": \"aurora\", \"other\": 1, \"language\": \"en\"}"},
+    {"old": "{\"theme\": \"pastel\", \"other\": 1, \"language\": \"en\"}", "language": "de", "theme": "daely", "new": "{\"theme\": \"daely\", \"other\": 1, \"language\": \"de\"}"},
+    {"old": "{\"z\": 4.0, \"a\": [1, 2.5, 1e-05, null, true], \"language\": \"de\", \"nested\": {\"b\": \"Z\\u00fcrich \\ud83d\\ude00\", \"a\": {}}}", "language": "en", "theme": "aurora", "new": "{\"z\": 4.0, \"a\": [1, 2.5, 1e-05, null, true], \"language\": \"en\", \"nested\": {\"b\": \"Z\\u00fcrich \\ud83d\\ude00\", \"a\": {}}, \"theme\": \"aurora\"}"},
+    {"old": "{\"z\": 4.0, \"a\": [1, 2.5, 1e-05, null, true], \"language\": \"de\", \"nested\": {\"b\": \"Z\\u00fcrich \\ud83d\\ude00\", \"a\": {}}}", "language": "de", "theme": "daely", "new": "{\"z\": 4.0, \"a\": [1, 2.5, 1e-05, null, true], \"language\": \"de\", \"nested\": {\"b\": \"Z\\u00fcrich \\ud83d\\ude00\", \"a\": {}}, \"theme\": \"daely\"}"},
+    {"old": "{\"note\": \"a \\\"b\\\" \\\\ c\\n\", \"big\": 12345678901234567890, \"theme\": null}", "language": "en", "theme": "aurora", "new": "{\"note\": \"a \\\"b\\\" \\\\ c\\n\", \"big\": 12345678901234567890, \"theme\": \"aurora\", \"language\": \"en\"}"},
+    {"old": "{\"note\": \"a \\\"b\\\" \\\\ c\\n\", \"big\": 12345678901234567890, \"theme\": null}", "language": "de", "theme": "daely", "new": "{\"note\": \"a \\\"b\\\" \\\\ c\\n\", \"big\": 12345678901234567890, \"theme\": \"daely\", \"language\": \"de\"}"}
+  ]
+}

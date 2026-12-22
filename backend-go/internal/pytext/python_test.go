@@ -33,6 +33,8 @@ func TestCasefoldAndStripAsPython(t *testing.T) {
 	var table struct {
 		Texts      []struct{ In, Casefold, Strip, Key string }
 		Folds      []fold
+		Lowers     []fold
+		Lowered    []struct{ In, Lower string }
 		Space      []rune `json:"spaces"`
 		Unassigned [][2]rune
 	}
@@ -42,7 +44,16 @@ func TestCasefoldAndStripAsPython(t *testing.T) {
 			t.Errorf("%q: %q %q %q, want %q %q %q", c.In, Casefold(c.In), Strip(c.In), Key(c.In), c.Casefold, c.Strip, c.Key)
 		}
 	}
+	for _, c := range table.Lowered {
+		if got := Lower(c.In); got != c.Lower {
+			t.Errorf("Lower(%q) = %q, want %q", c.In, got, c.Lower)
+		}
+	}
 	// Every code point there is
+	lowers := map[rune]string{}
+	for _, f := range table.Lowers {
+		lowers[f.Point] = f.Text
+	}
 	folds, spaces := map[rune]string{}, map[rune]bool{}
 	for _, f := range table.Folds {
 		folds[f.Point] = f.Text
@@ -70,6 +81,17 @@ func TestCasefoldAndStripAsPython(t *testing.T) {
 		if got := Casefold(string(r)); got != want || (Strip(string(r)) == "") != spaces[r] {
 			if wrong++; wrong <= 20 {
 				t.Errorf("U+%04X: casefold %q, space %v; want %q, %v", r, got, Strip(string(r)) == "", want, spaces[r])
+			}
+		}
+	}
+	for r := rune(0); r <= utf8.MaxRune; r++ {
+		want, changes := lowers[r]
+		if !changes {
+			want = string(r)
+		}
+		if got := Lower(string(r)); utf8.ValidRune(r) && !unknown[r] && got != want {
+			if wrong++; wrong <= 20 {
+				t.Errorf("U+%04X: lower %q, want %q", r, got, want)
 			}
 		}
 	}
