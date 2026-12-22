@@ -114,7 +114,7 @@ func TestTimeZoneIsBuiltIn(t *testing.T) {
 // Building the app does nothing yet; starting it brings the database up.
 func TestImportingTheAppTouchesNoDatabase(t *testing.T) {
 	url := environment(t)
-	settings, err := config.FromEnv(os.Getenv)
+	settings, err := config.FromEnv(os.LookupEnv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,10 +172,18 @@ func TestADatabaseOfAnotherVersionEndsServe(t *testing.T) {
 	if _, err := conn.Exec("UPDATE alembic_version SET version_num = '0023'"); err != nil {
 		t.Fatal(err)
 	}
+	path := strings.TrimPrefix(url, "sqlite:///")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ended := make(chan error, 1)
 	go func() { ended <- serve(t.Context(), []string{"--port", freePort(t)}) }()
 	if err := within(t, "serve", ended); err == nil || !strings.Contains(err.Error(), "0023") {
 		t.Errorf("serve: %v, want an error naming 0023", err)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
+		t.Errorf("the refused database changed (%v)", err)
 	}
 }
 

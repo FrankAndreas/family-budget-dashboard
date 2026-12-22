@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -127,13 +128,41 @@ func TestSetupRefusesOtherVersions(t *testing.T) {
 	}
 }
 
+var foreignKey = regexp.MustCompile(
+	`(?:CONSTRAINT \w+ )?FOREIGN KEY ?\([^)]*\) REFERENCES \w+ ?\([^)]*\)(?: ON DELETE (?:CASCADE|SET NULL))?`)
+
+// inOrder is the schema with each table's foreign keys sorted: SQLAlchemy writes them in an order that changes from one
+// run of Python to the next, and it means nothing.
+func inOrder(schema string) string {
+	lines := strings.Split(schema, "\n")
+	for i, line := range lines {
+		keys := foreignKey.FindAllString(line, -1)
+		sort.Strings(keys)
+		next := 0
+		lines[i] = foreignKey.ReplaceAllStringFunc(line, func(string) string { next++; return keys[next-1] })
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestTheComparisonIgnoresTheOrderOfForeignKeys(t *testing.T) {
+	a := "t|x|x|CREATE TABLE x (a, b, FOREIGN KEY(a) REFERENCES y (id) ON DELETE CASCADE, FOREIGN KEY(b) REFERENCES z (id))"
+	b := "t|x|x|CREATE TABLE x (a, b, FOREIGN KEY(b) REFERENCES z (id), FOREIGN KEY(a) REFERENCES y (id) ON DELETE CASCADE)"
+	if inOrder(a) != inOrder(b) {
+		t.Errorf("%s\n%s", inOrder(a), inOrder(b))
+	}
+	// What a key points to still counts
+	if inOrder(a) == inOrder(strings.Replace(b, "REFERENCES z", "REFERENCES y", 1)) {
+		t.Error("another target is not told apart")
+	}
+}
+
 // The database Go makes is the one Alembic makes.
 func TestFreshSchemaMatchesAlembic(t *testing.T) {
 	want, err := os.ReadFile("schema_0024.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := normalised(t, migrated(t)); got != string(want) {
+	if got := normalised(t, migrated(t)); inOrder(got) != inOrder(string(want)) {
 		t.Errorf("schema differs from schema_0024.sql\ngot:\n%s\nwant:\n%s", got, want)
 	}
 }

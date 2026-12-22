@@ -58,7 +58,7 @@ func TestUnknownPathsAndMethods(t *testing.T) {
 // main.py's CORSMiddleware: CORS_ORIGINS (by default the frontend's development server), every method and header, no
 // credentials.
 func TestCORS(t *testing.T) {
-	settings, err := config.FromEnv(func(string) string { return "" })
+	settings, err := config.FromEnv(func(string) (string, bool) { return "", false })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,6 +86,22 @@ func TestCORS(t *testing.T) {
 	if pre.Code != http.StatusBadRequest || pre.Body.String() != "Disallowed CORS origin" ||
 		pre.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Errorf("another origin's preflight: %d %q %v", pre.Code, pre.Body, pre.Header())
+	}
+}
+
+// CORS_ORIGINS set empty: no origin at all.
+func TestCORSWithoutOrigins(t *testing.T) {
+	settings, err := config.FromEnv(func(name string) (string, bool) { return "", name == "CORS_ORIGINS" })
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := api.New(api.Deps{Settings: settings})
+	for _, origin := range []string{"http://localhost:3000", ""} {
+		rec := get(h, http.MethodGet, "/health", "Origin", origin)
+		pre := get(h, http.MethodOptions, "/health", "Origin", origin, "Access-Control-Request-Method", "GET")
+		if rec.Header().Get("Access-Control-Allow-Origin") != "" || origin != "" && pre.Code != http.StatusBadRequest {
+			t.Errorf("%q: %v, preflight %d", origin, rec.Header(), pre.Code)
+		}
 	}
 }
 

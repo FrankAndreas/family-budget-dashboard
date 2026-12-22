@@ -47,7 +47,12 @@ func New(deps Deps) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(document)
 	})
-	return cors(unmatched(mux), deps.Settings.CORSOrigins)
+	return s.handler(mux)
+}
+
+// handler is what answers a request: the routes of mux, and around them what holds for every path.
+func (s *server) handler(mux *http.ServeMux) http.Handler {
+	return cors(faults(unmatched(mux)), s.Settings.CORSOrigins)
 }
 
 type rootOutput struct {
@@ -69,6 +74,8 @@ func newServer(deps Deps) (*server, *http.ServeMux) {
 	}
 	mux := http.NewServeMux()
 	s := &server{Deps: deps, api: humago.New(mux, newConfig())}
+
+	s.api.UseMiddleware(s.onlyKnownKeys)
 
 	// "/{$}" is the root alone: ServeMux's "/" would take every path that no route has
 	huma.Register(s.api, huma.Operation{OperationID: "root", Method: http.MethodGet, Path: "/{$}"},

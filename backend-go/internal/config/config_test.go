@@ -8,24 +8,32 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/config"
 )
 
+// lookup is os.LookupEnv over these variables only.
+func lookup(env map[string]string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
+		v, ok := env[name]
+		return v, ok
+	}
+}
+
 // from reads the settings from these variables only.
 func from(t *testing.T, env map[string]string) config.Settings {
 	t.Helper()
-	found, err := config.FromEnv(func(name string) string { return env[name] })
+	found, err := config.FromEnv(lookup(env))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return found
 }
 
-// Compose sets most variables empty: that means the default, as unset does.
+// Compose sets most variables empty: that means the default, as unset does. CORS_ORIGINS alone differs (below).
 func TestEmptySettingsAreTheDefaults(t *testing.T) {
 	want := config.Settings{
 		DatabaseURL: "sqlite:///./data/budget.db", AttachmentsDir: "data/attachments", DefaultLanguage: "de",
 		CORSOrigins: []string{"http://localhost:3000", "http://127.0.0.1:3000"},
 		AIModel:     "google/gemma-4-31B-it", AIReadsPerHour: 30,
 	}
-	empty := map[string]string{"DATABASE_URL": "", "ATTACHMENTS_DIR": "", "DEFAULT_LANGUAGE": "", "CORS_ORIGINS": "",
+	empty := map[string]string{"DATABASE_URL": "", "ATTACHMENTS_DIR": "", "DEFAULT_LANGUAGE": "",
 		"RECEIPT_AI_MODEL": "", "RECEIPT_AI_READS_PER_HOUR": ""}
 	for _, env := range []map[string]string{nil, empty} {
 		if s := from(t, env); !reflect.DeepEqual(s, want) {
@@ -60,6 +68,13 @@ func TestSettingsFromTheEnvironment(t *testing.T) {
 	}
 }
 
+// main.py: os.getenv("CORS_ORIGINS", default).split(","): set but empty, it names no origin.
+func TestEmptyCORSOriginsAllowNone(t *testing.T) {
+	if got := from(t, map[string]string{"CORS_ORIGINS": ""}).CORSOrigins; !reflect.DeepEqual(got, []string{""}) {
+		t.Errorf("origins = %q", got)
+	}
+}
+
 // attachments.directory: "attachments" next to the database file.
 func TestAttachmentsAreBesideTheDatabase(t *testing.T) {
 	for url, want := range map[string]string{
@@ -87,12 +102,7 @@ func TestReadsPerHour(t *testing.T) {
 
 func TestAURLThatIsNotSQLiteIsAnError(t *testing.T) {
 	for _, url := range []string{"postgresql://user:hunter2@host/db", "sqlite://", "sqlite:///", "sqlite:///:memory:", "  ", "budget.db"} {
-		_, err := config.FromEnv(func(name string) string {
-			if name == "DATABASE_URL" {
-				return url
-			}
-			return ""
-		})
+		_, err := config.FromEnv(lookup(map[string]string{"DATABASE_URL": url}))
 		if err == nil || !strings.Contains(err.Error(), "DATABASE_URL") || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("DATABASE_URL=%q: %v", url, err)
 		}
