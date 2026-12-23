@@ -4,7 +4,8 @@ comparison of their answers, rows and files. See contract-check.sh.
 Compared are the status, the headers in HEADERS, the body (JSON by its values: 4 and 4.0 are one number, as the spec
 allows, and are counted; false is not 0; other text byte for byte; a ZIP by its files), after every change every row of
 every table and the receipt and inbox files. Ids are random: a pair is bound where it first appears and must then stay.
-Times made by a request may differ by a minute. A 422 is compared by its status only, and Go's must not repeat a value
+A time a request made may differ by 90 s, in its value only: its layout must be the same. In the export that holds only
+where each backend made its own data; with the same data the files must be equal byte for byte. A 422 is compared by its status only, and Go's must not repeat a value
 that was sent.
 """
 
@@ -34,6 +35,7 @@ import httpx
 ROOT = Path(__file__).resolve().parent.parent
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 TIME = re.compile(r"^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d{1,6})?(Z|\+00:00)?$")
+STAMP = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|\+00:00)?")  # a time within a line
 HEADERS = (
     "content-type", "content-disposition", "www-authenticate", "x-hub-renew", "x-content-type-options", "cache-control",
     "location", "access-control-allow-origin", "access-control-allow-methods", "access-control-allow-headers",
@@ -308,6 +310,18 @@ class Compare:
             raise Diff(f"{where}: ids {p} / {g}, bound {self.p2g.get(p)} / {self.g2p.get(g)}")
         self.p2g[p], self.g2p[g] = g, p
 
+    @staticmethod
+    def made_now(p, g):
+        """Whether two different times are each backend's own "now": written alike, under 90 s apart and near now."""
+        if re.sub(r"\d", "0", p) != re.sub(r"\d", "0", g):
+            return False
+        try:
+            x, y = (datetime.fromisoformat(t) for t in (p, g))
+        except ValueError:
+            return False
+        x, y = (t if t.tzinfo else t.replace(tzinfo=timezone.utc) for t in (x, y))
+        return abs(x - y) < timedelta(seconds=90) and abs(x - datetime.now(timezone.utc)) < timedelta(hours=3)
+
     def go_text(self, text):
         return UUID.sub(lambda m: self.p2g.get(m[0], m[0]), text)
 
@@ -322,10 +336,8 @@ class Compare:
             for x, y in zip(a, b):
                 self.bind(x, y, where)
             return
-        if TIME.match(p) and TIME.match(g) and p.endswith("Z") == g.endswith("Z"):
-            x, y = (datetime.fromisoformat(t).replace(tzinfo=timezone.utc) for t in (p, g))
-            if abs(x - y) < timedelta(seconds=90) and abs(x - datetime.now(timezone.utc)) < timedelta(hours=3):
-                return
+        if TIME.match(p) and TIME.match(g) and self.made_now(p, g):
+            return
         raise Diff(f"{where}: {p!r:.300} / {g!r:.300}")
 
     def value(self, p, g, where=""):
@@ -523,32 +535,51 @@ class Compare:
         if a.namelist() != b.namelist():
             raise Diff(f"ZIP names: {a.namelist()} / {b.namelist()}")
         for name in a.namelist():
-            x, y = a.read(name), self.py_text(b.read(name).decode("utf-8", "surrogateescape"))
-            x = x.decode("utf-8", "surrogateescape")
+            raw, other = a.read(name), b.read(name)
+            if raw == other:
+                self.stats["export files equal"] += 1
+                continue
+            x = raw.decode("utf-8", "surrogateescape")
+            y = self.py_text(other.decode("utf-8", "surrogateescape"))
             if self.own_ids and name.endswith("wishes.csv"):
                 x, y = ("\n".join(sorted(t.split("\n"), key=lambda line: line.partition(",")[2])) for t in (x, y))
             if self.own_ids and name.endswith("transactions.csv"):
                 x, y = map(self.ties_by_content, (x, y))
-            if x == y:
-                self.stats["export files equal"] += 1
-                continue
             lines, others = x.split("\n"), y.split("\n")
             if len(lines) != len(others):
                 raise Diff(f"ZIP {name}: {len(lines)} / {len(others)} lines")
             for i, (m, n) in enumerate(zip(lines, others)):
-                if m != n:
-                    # A time a request made differs by the moment between the two requests
-                    stamp = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?")
-                    if stamp.sub("#", m) != stamp.sub("#", n):
-                        raise Diff(f"ZIP {name} line {i}: {m!r} / {n!r}")
-                    self.stats["export lines equal but for the clock"] += 1
+                if m == n:
+                    continue
+                # With the same data nothing may differ; with own data only the times the requests made
+                times = list(zip(STAMP.findall(m), STAMP.findall(n)))
+                if not (self.own_ids and STAMP.sub("#", m) == STAMP.sub("#", n)
+                        and all(t == u or self.made_now(t, u) for t, u in times)):
+                    raise Diff(f"ZIP {name} line {i}: {m!r} / {n!r}")
+                self.stats["export lines accepted: times of creation differ"] += 1
+            if not self.own_ids:
+                raise Diff(f"ZIP {name}: other bytes: {len(raw)} / {len(other)}")
+            self.stats["export files equal"] += 1
 
     @staticmethod
     def ties_by_content(text):
         """transactions.csv is listed by date: bookings of one time come in the order of their ids, which are each
-        backend's own. Only those runs are put in the order of their other values."""
-        runs = itertools.groupby(text.split("\n"), key=lambda line: line.split(",")[1:2])
-        return "\n".join(line for _, run in runs for line in sorted(run, key=lambda t: UUID.sub("#", t)))
+        backend's own. Only those runs are put in the order of their other values. Bookings made just now (no date sent)
+        are one run: two of them may fall into one second on one side and not on the other."""
+        def when(line):
+            cell = line.split(",")[1:2]
+            try:
+                made = datetime.fromisoformat(cell[0])
+                made = made if made.tzinfo else made.replace(tzinfo=timezone.utc)
+            except (IndexError, ValueError):
+                return cell
+            return "now" if abs(made - datetime.now(timezone.utc)) < timedelta(hours=3) else cell
+
+        def rest(line):
+            return UUID.sub("#", STAMP.sub("#", line))
+
+        return "\n".join(line for _, run in itertools.groupby(text.split("\n"), key=when)
+                         for line in sorted(run, key=rest))
 
     def pictures(self, p, g):
         def size(data):
