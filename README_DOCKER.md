@@ -285,18 +285,29 @@ sudo docker exec budget-backend printenv | cut -d= -f1 | sort
 1. backs up the database to `db-backups/` when it changed since the last backup (a consistent copy while the app
    runs, checked before it counts as a backup; it keeps at least the newest 5 and everything from the last 7 days),
 2. pulls the backend and frontend images; if nothing is new, it only checks that the app is healthy and stops,
-3. keeps the running images tagged as `:previous`, stops the old backend and backs up once more,
+3. keeps the running images tagged as `:previous`, stops the old backend, backs up once more and takes a snapshot
+   of the receipt files,
 4. restarts the app and waits until the backend is healthy and the frontend leads to it,
-5. if it isn't within 5 minutes, [puts the old images and the database back](#rolling-back-an-update),
+5. if it isn't within 5 minutes, [puts the old images, the database and deleted receipt files
+   back](#rolling-back-an-update),
 
 logging to `logs/update.log`. An update that was cut off (a power cut) is finished or undone by the next run. A run
-that had to undo something ends as failed, so the Task Scheduler's mail tells you.
+that had to undo something ends as failed, so the Task Scheduler's mail tells you. A version that was undone isn't
+installed again until another one is published, or you run the script with `--force`.
+
+Before anything is stopped it checks that `compose.yaml` still names the database and the receipt folder that are in
+use: a slip there would give the app an empty database, and it would then delete the receipts as files without a
+booking.
 
 It finds the compose file by its usual names (`compose.yaml`, `docker-compose.yml`, ...) and never
 changes it or `.env`. It also removes dangling (untagged) Docker images to save space, including
-those of other projects on the NAS. `db-backups/` and `logs/` are readable by root only.
+those of other projects on the NAS. `db-backups/` and `logs/` are readable by root only: read the log with
+`sudo cat logs/update.log`, list the copies with `sudo ls db-backups`.
 
-The database backups don't hold the receipt files: the NAS's own backup of `data/` must cover them.
+The database backups don't hold the receipt files: the NAS's own backup of `data/` must cover them. The snapshot
+beside an update's backup (`db-backups/budget-<time>.files/`) is made of hard links: it takes no room on the NAS, is
+only there to undo that update, and goes when its backup goes (a deleted receipt stays in it until then). A backup of
+the NAS that includes `db-backups/` may store those files twice.
 
 ### Setup
 1. Copy `scripts/nas-update.sh` into the app folder (next to `compose.yaml`) and make it executable,
@@ -317,6 +328,13 @@ The database backups don't hold the receipt files: the NAS's own backup of `data
      bash /volume1/docker/family-budget/nas-update.sh
      ```
 
+4. Add a second task for after a power cut, which would else leave a half-updated app down until the night:
+   **Create → Triggered Task → User-defined script**, user **root**, event **Boot-up**, the same mail setting, and the
+   command (the wait gives Docker time to start):
+   ```bash
+   sleep 300; bash /volume1/docker/family-budget/nas-update.sh
+   ```
+
 If the images are private, log in to the registry once **as root**, since the task runs as root:
 `sudo docker login ghcr.io -u <github-user>` with a token that has `read:packages`.
 
@@ -334,23 +352,68 @@ older backup (from before `0024`) is first put back and started with the last Py
 ### Rolling back an update
 
 **A broken update undoes itself.** `nas-update.sh` puts the old images and the database from just before the update
-back, and the app runs as before. What the new version had left is kept in `db-backups/`:
+back, brings back receipt files the new version had deleted or changed, and the app runs as before. What the new
+version had left is kept in `db-backups/`:
 
 - `undone-<time>.sqlite.gz`: the database as the new version left it,
 - `undone-files-<time>/`: the receipt files and waiting mails that are newer than the backup. The old database doesn't
   know them, so the app deletes them from `data/attachments/` within a day; these copies are all that is left of them.
-  Nothing deletes these folders: delete them yourself once you don't need them.
+- `undone-before-<time>/`: the receipt files as they were before the update, also uploads nobody had booked yet, which
+  the app deletes after a day.
 
-To get such a receipt into the app again, copy it to your computer and upload it. The files have no ending: `file
-<name>` says what each one is (add `.jpg`, `.pdf` or `.eml`).
+Nothing deletes `undone-files-…` and `undone-before-…`: delete them yourself once you don't need them.
 
-**If the log says `THE UNDO STOPPED`** (the copies couldn't be made, e.g. the disk is full): the database is not
-changed and nothing is lost, but the app is stopped. Make room, then run the script again; it finishes the undo.
+To get such a receipt into the app again, copy it out of `db-backups/` (root only), then upload it from your
+computer: `sudo cp db-backups/undone-files-<time>/<name> /volume1/<your share>/receipt` and
+`sudo chmod 644 /volume1/<your share>/receipt`. The files have no ending: `file <name>` says what each one is (add
+`.jpg`, `.pdf` or `.eml`).
 
-**If the log says `THE ROLLBACK FAILED TOO`** or `an earlier update couldn't be undone`: the message names the backup,
-the images from before and the file to delete afterwards. Don't delete anything else. Copy the whole app folder first.
+**If the log says `THE UNDO STOPPED`** (the copies couldn't be made, e.g. the disk is full, or `compose.yaml` names
+other data): the database is not changed and nothing is lost, but the app is stopped. Remove the cause, then run the
+script again; it finishes the undo. Don't start the app yourself: a healthy app that someone has started is left as it
+is, and nothing is restored.
 
-**A version that is healthy but behaves wrongly** you can change back by the [image name](#the-way-back) (Python and
+**If it says `Docker doesn't answer`**, nothing needs doing: the next run finishes.
+
+#### If the log says `THE ROLLBACK FAILED TOO`
+
+Also for `an earlier update couldn't be undone`. The message names the backup from just before the update and the
+images from before. Do these steps in this order, and delete nothing else:
+
+1. **Turn off** the nightly task and the boot-up task.
+2. Copy the whole app folder:
+   ```bash
+   sudo cp -a /volume1/docker/family-budget /volume1/docker/family-budget-copy-$(date +%Y%m%d-%H%M)
+   ```
+3. Give each image named in the message its name back (once for each, with the id and the name from the message):
+   ```bash
+   sudo docker tag ID_FROM_THE_MESSAGE IMAGE_NAME_IN_COMPOSE_YAML
+   ```
+4. Put the database back. The backup is unpacked beside it and replaces it only if it is whole:
+   ```bash
+   cd /volume1/docker/family-budget
+   sudo docker stop budget-backend
+   sudo sh -c 'cp -p data/budget.db data/restored.db &&
+       gunzip -c db-backups/BACKUP_FROM_THE_MESSAGE.sqlite.gz > data/restored.db &&
+       rm -f data/budget.db-journal data/budget.db-wal data/budget.db-shm &&
+       mv data/restored.db data/budget.db'
+   ```
+5. Start the previous version:
+   ```bash
+   cd /volume1/docker/family-budget
+   sudo docker-compose up -d
+   sudo docker restart budget-frontend
+   ```
+6. Check the app, then delete the file that holds the updates back:
+   ```bash
+   cd /volume1/docker/family-budget
+   sudo rm db-backups/UNDO-FAILED.txt
+   ```
+7. **Turn on** both tasks again.
+
+#### A version that is healthy but behaves wrongly
+
+You can change it back by the [image name](#the-way-back) (Python and
 Go), which keeps the database with everything entered since. To go back to the previous version of the same backend,
 first **disable the scheduled task**, then point its name at the previous image and recreate it:
 
@@ -371,7 +434,7 @@ Copy the receipt files first: the app deletes those the old database doesn't kno
 ```bash
 cd /volume1/docker/family-budget
 sudo docker stop budget-backend
-sudo cp -a data/attachments db-backups/attachments-before-restore
+sudo cp -a data/attachments db-backups/attachments-before-restore-$(date +%Y%m%d-%H%M)
 # The backup is unpacked next to the database and replaces it only if it is whole: after an error from gunzip the
 # database is as it was; take an older backup then. Files that a killed container left beside the database go too:
 # SQLite would apply them to the restored one.
@@ -396,8 +459,22 @@ Only you can do these steps (they need your GitHub account and the NAS):
    [Setup](#setup).)
 2. **Take a note** of each account's balance in the app, and of the number of receipts waiting in the inbox.
    *You see:* your note, to compare with in step 6.
-3. **Turn off the nightly task** (**Task Scheduler**, untick it) until you have edited the file.
-   *You see:* the task is unticked.
+3. **Turn off the nightly task** (**Task Scheduler**, run it once by hand so that the newest backup has everything,
+   then untick it) until you have edited the file. *You see:* `Up to date` or `Update complete`, and the task is
+   unticked.
+
+   Then **keep a copy from before Go**, which no nightly run deletes (the other backups are gone after about a week).
+   The app is stopped for the moment of the copy; the receipt files are hard links and take no room:
+   ```bash
+   cd /volume1/docker/family-budget
+   sudo docker stop budget-backend
+   sudo cp -al data/attachments db-backups/before-go-files
+   sudo sh -c 'cp "$(ls -1t db-backups/budget-*.sqlite.gz | head -n1)" db-backups/before-go.sqlite.gz'
+   sudo docker start budget-backend
+   sudo docker restart budget-frontend
+   ```
+   Delete both when the trial is over. *You see:* `sudo ls db-backups` lists `before-go-files` and
+   `before-go.sqlite.gz`, and the app is back.
 4. **Edit `compose.yaml` on the NAS once.** Three changes in the `backend:` part, nothing else:
    ```yaml
        image: ghcr.io/frankandreas/family-budget-dashboard/backend-go:latest
@@ -415,8 +492,8 @@ Only you can do these steps (they need your GitHub account and the NAS):
 5. **Run `scripts/deploy-nas.sh`** on your computer (from an up-to-date `main`); it uploads the new update script and
    runs it. *You see:* the diff of `nas-update.sh` to confirm, then `Database backup: …`, `Updating: backend …` and at
    the end `Update complete, backend healthy`. If it says `Up to date`, the file on the NAS wasn't changed. If it says
-   `rolled back`, the old app runs again with your data; keep `logs/update.log` and stop here. Then tick the nightly
-   task again.
+   `rolled back`, the old app runs again with your data: keep the log (`sudo cat logs/update.log`), change the image
+   line back to `…/backend:latest`, and stop here. In both cases tick the nightly task again at the end.
 6. **Check the app:**
    - [ ] log in on a phone and on a computer; *you see:* the same balances as in your note
    - [ ] book something, and split a booking; *you see:* both in the list
@@ -428,7 +505,7 @@ Only you can do these steps (they need your GitHub account and the NAS):
    - [ ] forward one receipt mail from each person's mail program; *you see:* each in the inbox (a refused one bounces:
      report it)
    - [ ] memory: `sudo docker stats --no-stream budget-backend`; *you see:* far less than Python's (note the number)
-   - [ ] next morning: `logs/update.log` and `sudo docker logs budget-backend`; *you see:* `Up to date`, no errors
+   - [ ] next morning: `sudo cat logs/update.log` and `sudo docker logs budget-backend`; *you see:* `Up to date`, no errors
 
 ### The way back
 
@@ -441,7 +518,8 @@ by the image name **never restores a database**. *You see:* `Updating: backend` 
 - **Never switch with `docker-compose up` or in Container Manager.** Change the image name, then run the script. Only
   the script backs up first, can go back, and keeps new receipts.
 - Never start the app by hand while `db-backups/` has a file starting with `UPDATE-` or `UNDO-`.
-- Never delete `data/attachments/`, `db-backups/undone-files-…` or `:previous` images during the trial.
+- Never delete `data/attachments/`, `db-backups/before-go…`, `db-backups/undone-…` or `:previous` images during the
+  trial.
 
 ### Deploying from your computer
 To install the latest version right away, or to roll out a new version of `nas-update.sh`, run from a
@@ -491,8 +569,11 @@ Check the generated file in `app/migrations/versions/`, and add a test in `tests
 | *No access* after logging in | The hub doesn't list the person for the app | In the hub, **Einstellungen → Apps**: the tile needs the key `budget` and the person ticked |
 | *The family hub can't be reached* | `HUB_URL` is wrong or the hub is down | Check `HUB_URL` in the backend's environment (`sudo docker exec budget-backend env \| grep HUB`) and the hub's container |
 | *Bind for 0.0.0.0:8081 failed: port is already allocated* | Another app uses the port | Set another `PORT` in `.env` |
-| Email from Task Scheduler: *up to date, but the backend is not healthy* | The backend keeps crashing without an update, e.g. after a change to `.env` (wrong `PUID`/`PGID`) | Check `logs/update.log`, fix the cause, then `sudo docker-compose up -d` and `sudo docker restart budget-frontend` |
-| Email from Task Scheduler: *backend not healthy* | A new version fails to start | Check `logs/update.log` (it ends with the backend's log), then [roll back](#rolling-back-an-update) |
+| Email from Task Scheduler: *up to date, but the app is not healthy* | The app keeps failing without an update, e.g. after a change to `.env` (wrong `PUID`/`PGID`) | `sudo cat logs/update.log`, fix the cause, then `sudo docker-compose up -d` and `sudo docker restart budget-frontend` |
+| Email: *app not healthy after …s: rolling back* | A new version fails to start | Nothing to do if it ends with *rolled back to the previous version, which is healthy*; see [rolling back](#rolling-back-an-update) otherwise |
+| Email: *was tried before and undone* | The newest version is the one that failed | Comes each night until a fixed version is published; `sudo ./nas-update.sh --force` tries it again |
+| Email: *compose.yaml names other data* | A slip in `compose.yaml` (`DATABASE_URL`, `ATTACHMENTS_DIR` or the `./data` volume) | Put the line back as the message says; nothing was changed |
+| Email: *receipt files from before the update are gone* | The new version deleted receipts | Look into the folder the message names (`sudo ls`); keep it and report an issue |
 | `http://<name>.local.<domain>` shows *Welcome to Synology Web Station* | The reverse proxy entries listen on HTTPS only; plain HTTP lands on Web Station | Type `https://`; with **Enable HSTS** the browser does it by itself after the first visit |
 | *400 The plain HTTP request was sent to HTTPS port* on `nas.local.<domain>` | The reverse proxy talks HTTP to DSM's HTTPS port 5001 | Set the entry's destination protocol to **HTTPS** |
 | `nslookup <name>.local.<domain>` says *NXDOMAIN* | The DNS record is named `local` instead of `*.local` | Rename it to `*.local` |

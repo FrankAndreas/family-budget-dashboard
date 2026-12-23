@@ -126,6 +126,7 @@ jobs:
   nas-update:
     name: Update script (${{ matrix.part }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -499,7 +500,7 @@ jobs:
   integration-test:
     name: Integration Tests${{ matrix.backend == 'go' && ' (go)' || '' }}
     runs-on: ubuntu-latest
-    needs: [publish, backend-test, backend-go-test, backend-go-arm-test, frontend-test, e2e-test, worker-test]
+    needs: [publish, backend-test, backend-go-test, backend-go-arm-test, frontend-test, e2e-test, worker-test, nas-update]
     if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
