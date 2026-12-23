@@ -10,6 +10,13 @@ on:
   # To try the build jobs on a branch before merging (they're skipped on pull requests); a branch never gets `latest`
   workflow_dispatch:
 
+# One run that publishes at a time: two would overwrite each other's tags, and an older commit could end last and take
+# `latest` back. Such a run is never cancelled; one that still waits gives way to a newer one before it has started a
+# job. Pull requests publish nothing: each has its own group, and a new commit cancels the run before it
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || 'ci-publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   REGISTRY: ghcr.io
   # Registry paths must be lowercase, and github.repository keeps the owner's capitals
@@ -31,7 +38,8 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: '3.14'
+          # The exact version the Go backend's tables are made with (below): patch releases can read odd input differently
+          python-version: '3.14.11'
           cache: 'pip'
       
       - name: Install dependencies
@@ -55,8 +63,8 @@ jobs:
           cd backend
           mypy app/ ../tools/ --ignore-missing-imports
       
-      # The Go backend's tests compare with tables made from this code (backend-go/*/testdata): a text or rule changed
-      # here alone fails
+      # The Go backend's tests compare with tables made from this code (backend-go/*/testdata): a change here that the
+      # tables hold (texts, many rules) fails. Not every rule is in them, so a fix still goes into both backends
       - name: The Go backend's tables are Python's
         run: |
           python scripts/python-values.py
@@ -105,7 +113,7 @@ jobs:
         run: |
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src -w /src/backend-go \
             -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
-            family-budget-go-dev sh -c 'unformatted=$(gofmt -l .) && { [ -z "$unformatted" ] || { echo "gofmt: $unformatted"; false; }; } && go vet ./... && go test -race ./...'
+            family-budget-go-dev sh -c 'unformatted=$(gofmt -l .) && { [ -z "$unformatted" ] || { echo "gofmt: $unformatted"; false; }; } && go vet ./... && go test -race -timeout 20m ./...'
 
       # Each Python test has its Go test, or a line in backend-go/parity-exceptions.txt saying why not
       - name: Every Python test has a Go test
@@ -592,6 +600,8 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.image }}
+          # `latest` only by the line below, on main: else a release of an old commit would get it, too
+          flavor: latest=false
           tags: |
             type=ref,event=branch
             type=semver,pattern={{version}}

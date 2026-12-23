@@ -163,3 +163,12 @@ func TestOddNamesStayRefused(t *testing.T) {
 		}
 	}
 }
+
+// An empty From with an unclosed quote before a second From. Not in the table: Python's patch releases disagree (3.14.4
+// reads nobody, 3.14.11 the second one). No mail program writes this. Go reads nobody, so the mail is refused.
+func TestMailWithAnUnclosedQuoteBeforeASecondFromIsFromNobody(t *testing.T) {
+	got := inbox.Summarize([]byte("From: \"\nFrom: max@example.ch\n\n"))
+	if len(got.From) != 0 {
+		t.Errorf("from %q, want nobody", got.From)
+	}
+}
