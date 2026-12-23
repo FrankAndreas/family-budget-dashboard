@@ -87,7 +87,7 @@ func check(path string) error {
 	if _, err := io.ReadFull(f, head); err != nil || !bytes.Equal(head, magic) {
 		return errors.New("not an SQLite database")
 	}
-	conn, err := sql.Open("sqlite3", "file:"+path+"?mode=ro")
+	conn, err := sql.Open("sqlite3", fileURI(path)+"?mode=ro")
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func check(path string) error {
 
 // copyInto replaces the content of url's database by that of the file.
 func copyInto(url, path string) error {
-	src, err := sql.Open("sqlite3", "file:"+path+"?mode=ro")
+	src, err := sql.Open("sqlite3", fileURI(path)+"?mode=ro")
 	if err != nil {
 		return err
 	}

@@ -46,11 +46,10 @@ func Open(url string) (*sql.DB, error) {
 	}
 	dsn := "file::memory:"
 	if path != ":memory:" {
-		// A path with "?" or "#" is not supported (the driver would read it as DSN options)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return nil, fmt.Errorf("db: %w", err)
 		}
-		dsn = "file:" + path
+		dsn = fileURI(path)
 	}
 	conn, err := sql.Open("sqlite3", dsn+"?_foreign_keys=on&_busy_timeout=5000&_txlock=immediate")
 	if err != nil {
@@ -63,6 +62,14 @@ func Open(url string) (*sql.DB, error) {
 	}
 	return conn, nil
 }
+
+// fileURI is the "file:" address of a path. SQLite reads the address as a URI, where "%" starts an escape, "?" the
+// options and "#" a fragment: unescaped, "a#b.db" would open another file, a new and empty one.
+func fileURI(path string) string {
+	return "file:" + uriEscapes.Replace(path)
+}
+
+var uriEscapes = strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23")
 
 var schemeOf = regexp.MustCompile(`^([a-z][a-z0-9+.-]*)://`)
 
