@@ -10,11 +10,11 @@ on:
   # To try the build jobs on a branch before merging (they're skipped on pull requests); a branch never gets `latest`
   workflow_dispatch:
 
-# One run that publishes at a time: two would overwrite each other's tags, and an older commit could end last and take
-# `latest` back. Such a run is never cancelled; one that still waits gives way to a newer one before it has started a
-# job. Pull requests publish nothing: each has its own group, and a new commit cancels the run before it
+# One run per branch, tag or pull request at a time: two runs of main would overwrite each other's tags, and an older
+# commit could end last and take `latest` back (only main writes it). Such a run is never cancelled; one that still
+# waits gives way to a newer one. Pull requests publish nothing: a new commit cancels the run before it
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || 'ci-publish' }}
+  group: ci-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

@@ -6,7 +6,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 python="${PYTHON:-$root/venv/bin/python}"
 if ! command -v "$python" >/dev/null; then
     echo "No Python at $python. Set PYTHON to one with the backend's packages (backend/requirements.txt and" \
-        "tests/requirements.txt), or make venv/ as README.md says." >&2
+        "tests/requirements.txt), or make venv/ with them." >&2
     exit 1
 fi
 python="$(realpath -s "$(command -v "$python")")"
