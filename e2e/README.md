@@ -40,8 +40,11 @@ docker build -t family-budget-go-e2e backend-go
 cd e2e && E2E_BACKEND=go E2E_GO_IMAGE=family-budget-go-e2e E2E_PYTHON=../.venv-e2e/bin/python npm test
 ```
 
-The image is started as on the NAS with another user than its own (1031:100), on the host network (Linux), with its
-data folder in memory, the same fake AI and no other settings of this machine. Python stays needed for the
+The image is started as on the NAS with another user than its own (1031:100), reachable on this machine's 127.0.0.1
+only, with its data folder in memory, the same fake AI and no other settings of this machine; it reaches the hub as
+`host.docker.internal` (Linux: a firewall must let containers reach port 8120). Each run prints which backend answered
+and stops if it isn't the one `E2E_BACKEND` asks for. If a killed run has left the container, the next one says so:
+`docker rm -f budget-e2e-go`. Python stays needed for the
 converters' test. The image isn't rebuilt by the tests: build it again after a change in `backend-go/`.
 
 ## Options
