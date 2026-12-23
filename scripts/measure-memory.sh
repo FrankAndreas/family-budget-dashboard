@@ -5,58 +5,17 @@
 #   scripts/measure-memory.sh
 # Per step: what the whole container holds that is its own (anonymous memory and swap, also of Poppler's short
 # processes), the most of it during the step (sampled every 10 ms), and the app's own process. The Go backend runs with
-# GOMEMLIMIT=64MiB, as compose sets it; MEMORY=256m also limits both containers.
+# GOMEMLIMIT=64MiB, which docker-compose.yml is to set at the switch (it doesn't yet: until then these aren't the
+# figures of the real setup); MEMORY=256m also limits both containers.
 # PYTHON: the Python with the backend's packages (default venv/bin/python); PY_IMAGE, GO_IMAGE: images to use instead
 # of building them. The AI and the hub are stand-ins (contract_session.py); the containers are in a network of their own
 # that leads nowhere else; they, it, the images built here and the invented files are removed at the end. Needs openssl
 # and cgroup v2.
 set -euo pipefail
 
-root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-python="$(realpath -s "${PYTHON:-$root/venv/bin/python}")"
 prefix="budget-memory-$$"
-tmp="" fakes_pid="" built=()
-
-cleanup() {
-    docker rm -f "$prefix-py" "$prefix-go" >/dev/null 2>&1 || true
-    if [ -n "$fakes_pid" ]; then kill "$fakes_pid" 2>/dev/null || true; wait "$fakes_pid" 2>/dev/null || true; fi
-    docker network rm "$prefix" >/dev/null 2>&1 || true
-    if [ "${#built[@]}" -gt 0 ]; then docker rmi "${built[@]}" >/dev/null 2>&1 || true; fi
-    if [ -n "$tmp" ]; then rm -rf "$tmp"; fi
-}
-trap cleanup EXIT
-trap 'exit 130' INT TERM
-
-py_image="${PY_IMAGE:-}" go_image="${GO_IMAGE:-}"
-if [ -z "$py_image" ]; then
-    py_image="$prefix-python"
-    docker build -q -t "$py_image" "$root/backend" >/dev/null
-    built+=("$py_image")
-fi
-if [ -z "$go_image" ]; then
-    go_image="$prefix-go"
-    docker build -q -t "$go_image" "$root/backend-go" >/dev/null
-    built+=("$go_image")
-fi
-docker network create --internal "$prefix" >/dev/null
-gateway="$(docker network inspect -f '{{(index .IPAM.Config 0).Gateway}}' "$prefix")"
-tmp="$(mktemp -d)"
-mkdir -p "$tmp/fakes"
-read -r fake_port proxy_port < <("$python" -c '
-import socket, sys
-found = [socket.socket() for _ in range(2)]
-for s in found:
-    s.bind((sys.argv[1], 0))
-print(*(s.getsockname()[1] for s in found))' "$gateway")
-session=("$python" -u -B "$root/scripts/contract_session.py")
-"${session[@]}" certificate --tmp "$tmp"
-"${session[@]}" fakes --gateway "$gateway" --fake-port "$fake_port" --proxy-port "$proxy_port" --tmp "$tmp" \
-    >"$tmp/fakes/fakes.log" 2>&1 &
-fakes_pid=$!
-for _ in $(seq 1 100); do
-    if (exec 3<>"/dev/tcp/$gateway/$fake_port") 2>/dev/null; then break; fi
-    sleep 0.1
-done
+# shellcheck source=scripts/proof-setup.sh
+source "$(dirname "${BASH_SOURCE[0]}")/proof-setup.sh"
 
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/scripts" "$python" -u - "$gateway" "$prefix" "$tmp" "$fake_port" \
     "$proxy_port" "$py_image" "$go_image" "${MEMORY:-}" <<'PY'

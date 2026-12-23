@@ -40,6 +40,36 @@ BANK_HEADER = "IBAN;Booked At;Text;Credit/Debit Amount;Balance;Valuta Date"
 MIGROS_HEADER = "Datum;Zeit;Filiale;Kassennummer;Transaktionsnummer;Artikel;Menge;Aktion;Umsatz"
 
 
+# --- days -------------------------------------------------------------------------------------------------------------
+
+# The session's days are written as of October 2026 and moved so that October is this month: reports, budgets and "my
+# costs" then always have something to show, and what was before stays before.
+MOVE = (date.today().year - 2026) * 12 + date.today().month - 10
+
+
+def moved(year, month, day):
+    """(year, month, day) MOVE months later; the last day of a month stays the last day."""
+    def last(y, m):
+        return (date(y + m // 12, m % 12 + 1, 1) - timedelta(days=1)).day
+
+    y, m = divmod(year * 12 + month - 1 + MOVE, 12)
+    return y, m + 1, last(y, m + 1) if day == last(year, month) else min(day, last(y, m + 1))
+
+
+def D(text):
+    """text with every 2026-MM[-DD] and DD.MM.2026 in it moved."""
+    def iso(found):
+        y, m, d = moved(2026, int(found[1]), int(found[2] or 1))
+        return f"{y}-{m:02}" + (f"-{d:02}" if found[2] else "")
+
+    def swiss(found):
+        y, m, d = moved(2026, int(found[2]), int(found[1]))
+        return f"{d:02}.{m:02}.{y}"
+
+    text = re.sub(r"2026-(0[1-9]|1[0-2])(?!\d)(?:-(\d\d))?", iso, text)
+    return re.sub(r"(?<!\d)(\d\d)\.(0[1-9]|1[0-2])\.2026", swiss, text)
+
+
 # --- invented files ---------------------------------------------------------------------------------------------------
 
 
@@ -112,14 +142,14 @@ def bank(*lines):
     """lines: (iban, day, text, amount, balance)"""
     rows = [f"{iban.replace(' ', '')};{day} 00:00:00.0;{text};{amount};{balance};{day} 00:00:00.0"
             for iban, day, text, amount, balance in lines]
-    return ("\n".join([BANK_HEADER, *rows]) + "\n").encode()
+    return D("\n".join([BANK_HEADER, *rows]) + "\n").encode()
 
 
 def migros(*lines):
     """lines: (dd.mm.yyyy, time, number, article, quantity, paid)"""
     rows = [f"{day};{clock};MM Beispiel;262;{number};{article};{quantity};0.00;{paid}"
             for day, clock, number, article, quantity, paid in lines]
-    return ("﻿" + "\n".join([MIGROS_HEADER, *rows]) + "\n").encode()
+    return D("﻿" + "\n".join([MIGROS_HEADER, *rows]) + "\n").encode()
 
 
 def upload(name, data, kind="application/octet-stream"):
@@ -200,7 +230,7 @@ class Session(Compare):
             time.sleep(0.1)
         self.fail("settle", "a scanned photo stays unread")
 
-    def asked(self, kind="ai"):
+    def asked(self, kind="ai", pdf=False):
         """Both backends' requests to the AI (or the inventory) since the last look, compared."""
         requests = self.stack.take(kind)
         if kind == "inv":
@@ -225,7 +255,7 @@ class Session(Compare):
                         url = (part.get("image_url") or {}).get("url", "")
                         if url.startswith("data:"):
                             part["image_url"]["url"] = url.split(",")[0]
-                        elif part.get("type") == "text":
+                        elif pdf and part.get("type") == "text":
                             # A PDF's text is laid out differently (deliberate): only its words are compared
                             part["text"] = " ".join(part["text"].split())
             sides[number].append({
@@ -391,39 +421,39 @@ class Session(Compare):
         his, lias = self.account("Privat", "Ben"), self.account("Jugendkonto", "Lia")
         groceries, salary, dining = self.cat("GROCERIES"), self.cat("SALARY"), self.cat("DINING_OUT")
         settle, transfer = self.cat("SETTLE_UP"), self.cat("TRANSFER")
-        tim, anna, ben, vera_none = self.user("Tim"), self.user("Anna"), self.user("Ben"), "nope"
+        tim, ben = self.user("Tim"), self.user("Ben")
         half = self.ids["half"]
 
         def book(who, body, expect=200, account=mine):
             body = {"account_id": account, **body}
             return self.req(who, "POST", "/transactions", body, expect=expect)
 
-        book("Anna", {"amount": 6500, "category_id": salary, "description": "Lohn", "date": "2026-09-25T10:00:00Z"})
+        book("Anna", {"amount": 6500, "category_id": salary, "description": "Lohn", "date": D("2026-09-25T10:00:00Z")})
         first = book("Anna", {"amount": 84.35, "category_id": groceries, "description": "Migros",
-                              "date": "2026-10-03"}, 200)["id"]
+                              "date": D("2026-10-03")}, 200)["id"]
         for amount in (33.333, 0.005, 2.675, 1.005, 1234567.89, -12):
-            book("Anna", {"amount": amount, "category_id": dining, "date": "2026-10-05T22:30:00+02:00"})
+            book("Anna", {"amount": amount, "category_id": dining, "date": D("2026-10-05T22:30:00+02:00")})
         book("Anna", {"amount": 0, "category_id": dining}, 422)
         book("Anna", {"amount": 1.5, "category_id": dining, "date": None, "member_id": None, "split_id": None,
                       "asset_id": None, "description": None, "reference": None, "items": None})
         book("Anna", {"category_id": dining}, 422)
         book("Anna", {"amount": 9.9, "category_id": "nope"}, 400)
         book("Anna", {"amount": 9.9, "category_id": settle}, 400)
-        book("Anna", {"amount": 25, "category_id": groceries, "member_id": tim, "date": "2026-10-08"})
+        book("Anna", {"amount": 25, "category_id": groceries, "member_id": tim, "date": D("2026-10-08")})
         book("Anna", {"amount": 25, "category_id": groceries, "member_id": ben}, 400)
         book("Lia", {"amount": 25, "category_id": groceries, "member_id": tim}, 400, lias)
         shared = book("Anna", {"amount": 101.05, "category_id": groceries, "split_id": half,
-                               "description": "Gemeinsam", "date": "2026-10-09"})["id"]
-        book("Ben", {"amount": 40, "category_id": dining, "split_id": half, "date": "2026-10-10"}, 200, his)
+                               "description": "Gemeinsam", "date": D("2026-10-09")})["id"]
+        book("Ben", {"amount": 40, "category_id": dining, "split_id": half, "date": D("2026-10-10")}, 200, his)
         book("Anna", {"amount": 5, "category_id": salary, "split_id": half}, 400)
         book("Lia", {"amount": 5, "category_id": groceries, "split_id": half}, 400, lias)
         book("Anna", {"amount": 5, "category_id": groceries, "split_id": "nope"}, 400)
         book("Anna", {"amount": 5, "category_id": groceries, "asset_id": "nope"}, 400)
         book("Anna", {"amount": 5, "category_id": groceries, "asset_purchase": True}, 400)
         book("Anna", {"amount": 5, "category_id": groceries}, 403, his)
-        book("Anna", {"amount": 5, "category_id": groceries}, 404, vera_none)
+        book("Anna", {"amount": 5, "category_id": groceries}, 404, "nope")
         book("Lia", {"amount": 12.5, "category_id": dining, "description": "Kino"}, 200, lias)
-        refund = book("Anna", {"amount": 7.3, "category_id": groceries, "refund": True, "date": "2026-10-11"})["id"]
+        refund = book("Anna", {"amount": 7.3, "category_id": groceries, "refund": True, "date": D("2026-10-11")})["id"]
         book("Anna", {"amount": 50, "category_id": transfer}, 400)
 
         items = [
@@ -432,7 +462,7 @@ class Session(Compare):
             {"name": "Brot", "amount": 3.8, "category_id": groceries},
             {"name": "Bon", "amount": -5, "category_id": groceries},
         ]
-        receipt = book("Anna", {"items": items, "description": "Sportladen", "date": "2026-10-12"})["id"]
+        receipt = book("Anna", {"items": items, "description": "Sportladen", "date": D("2026-10-12")})["id"]
         book("Anna", {"items": [{"name": "x", "amount": 1, "category_id": salary}]}, 400)
         book("Anna", {"items": [{"name": "x", "amount": 1, "category_id": dining, "tag_ids": ["nope"]}]}, 400)
         book("Anna", {"items": [{"name": "x", "amount": 1, "category_id": dining, "person_id": "nope"}]}, 400)
@@ -440,7 +470,7 @@ class Session(Compare):
 
         self.step = "bookings changed"
         put = lambda who, what, body, expect=200: self.req(who, "PUT", f"/transactions/{what}", body, expect=expect)
-        put("Anna", first, {"amount": 85, "description": "Migros Bahnhof", "date": "2026-10-04"})
+        put("Anna", first, {"amount": 85, "description": "Migros Bahnhof", "date": D("2026-10-04")})
         put("Anna", first, {"split_id": half})
         put("Anna", first, {"split_id": None, "member_id": tim})
         put("Anna", first, {"member_id": None, "category_id": dining})
@@ -452,7 +482,7 @@ class Session(Compare):
         put("Anna", refund, {"amount": 8})
         put("Anna", refund, {"refund": False})
         put("Anna", receipt, {"amount": 1}, 400)
-        put("Anna", receipt, {"description": "Sport AG", "date": "2026-10-13"})
+        put("Anna", receipt, {"description": "Sport AG", "date": D("2026-10-13")})
         put("Anna", receipt, {"items": items[:2]})
         put("Anna", receipt, {"items": []}, 400)
         put("Anna", receipt, {"items": [], "amount": 12, "category_id": dining})
@@ -472,7 +502,6 @@ class Session(Compare):
         self.req("Anna", "PUT", f"/categories/{dining}", {"type": "INCOME"}, expect=400)
         self.req("Anna", "GET", "/categories/usage", expect=200)
         self.ids.update(first=first, shared=shared, receipt=receipt)
-        assert anna
 
     def files(self):
         self.step = "attachments"
@@ -535,11 +564,11 @@ class Session(Compare):
         self.req("Anna", "GET", "/assets", expect=200)
         self.req("Ben", "GET", f"/assets/{own}", expect=404)
         repair = self.req("Anna", "POST", "/transactions", {
-            "account_id": mine, "amount": 80, "category_id": dining, "asset_id": own, "date": "2026-10-02"},
+            "account_id": mine, "amount": 80, "category_id": dining, "asset_id": own, "date": D("2026-10-02")},
             expect=200)["id"]
         bought = self.req("Anna", "POST", "/transactions", {
             "account_id": mine, "amount": 3499, "category_id": dining, "asset_id": own, "asset_purchase": True,
-            "date": "2026-09-30"}, expect=200)["id"]
+            "date": D("2026-09-30")}, expect=200)["id"]
         self.req("Anna", "PUT", f"/transactions/{repair}", {"asset_purchase": True}, expect=200)
         self.req("Anna", "PUT", f"/transactions/{bought}", {"asset_purchase": True}, expect=200)
         refund = self.req("Anna", "POST", "/transactions", {
@@ -547,7 +576,7 @@ class Session(Compare):
         self.req("Anna", "PUT", f"/transactions/{refund}", {"asset_purchase": True}, expect=400)
         self.req("Anna", "GET", f"/assets/{own}", expect=200)
         self.req("Anna", "POST", f"/assets/{own}/archive", {"archived_on": "2023-01-01"}, expect=400)
-        self.req("Anna", "POST", f"/assets/{own}/archive", {"archived_on": "2026-10-20"}, expect=200)
+        self.req("Anna", "POST", f"/assets/{own}/archive", {"archived_on": D("2026-10-20")}, expect=200)
         self.req("Anna", "POST", "/transactions", {"account_id": mine, "amount": 1, "category_id": dining,
                                                    "asset_id": own}, expect=400)
         self.req("Anna", "DELETE", f"/assets/{own}/archive", expect=200)
@@ -637,7 +666,7 @@ class Session(Compare):
         self.req("Anna", "POST", "/settlements", {**body, "to_user_id": ben}, expect=400)
         self.req("Anna", "POST", "/settlements", {**body, "to_user_id": lia}, expect=400)
         self.req("Anna", "POST", "/settlements", {**body, "to_account_id": his}, expect=400)
-        made = self.req("Anna", "POST", "/settlements", {**body, "date": "2026-10-15T12:00:00Z"}, expect=200)["id"]
+        made = self.req("Anna", "POST", "/settlements", {**body, "date": D("2026-10-15T12:00:00Z")}, expect=200)["id"]
         other = self.req("Ben", "POST", "/settlements", {**body, "amount": 1.005, "date": None}, expect=200)["id"]
         paid = self.select("select from_transaction_id as id from settlements where id=?", made)[0]["id"]
         self.req("Anna", "PUT", f"/transactions/{paid}", {"description": "x"}, expect=400)
@@ -656,7 +685,7 @@ class Session(Compare):
             return self.req(who, "POST", "/wishes", body, expect=expect)
 
         one = wish("Anna", best_price=399.9, best_shop="Laden", best_url="https://example.test/x",
-                   best_checked="2026-10-01")["id"]
+                   best_checked=D("2026-10-01"))["id"]
         two = wish("Anna", name="Kamera", estimate=None)["id"]
         three = wish("Anna", name="Ofen", owner_id=None, split_id=half)["id"]
         lias = wish("Lia", name="Ski", owner_id=lia)["id"]
@@ -686,7 +715,7 @@ class Session(Compare):
         self.req("Anna", "POST", f"/wishes/{two}/bought", {}, expect=200)
         move("Anna", two, "own", "down", 400)
         self.req("Anna", "DELETE", f"/wishes/{two}/bought", expect=200)
-        self.req("Anna", "POST", f"/wishes/{two}/bought", {"bought_on": "2026-01-02"}, expect=200)
+        self.req("Anna", "POST", f"/wishes/{two}/bought", {"bought_on": D("2026-01-02")}, expect=200)
         for who in ("Anna", "Ben", "Lia"):
             self.req(who, "GET", "/wishes", expect=200)
         spare = wish("Anna", name="Weg")["id"]
@@ -695,7 +724,7 @@ class Session(Compare):
     def child_and_reports(self):
         self.step = "my costs"
         self.req("Tim", "GET", "/my-costs", expect=200)
-        self.req("Tim", "GET", "/my-costs", query={"month": "2026-10"}, expect=200)
+        self.req("Tim", "GET", "/my-costs", query={"month": D("2026-10")}, expect=200)
         self.req("Tim", "GET", "/my-costs", query={"month": "2026-13"}, expect=422)
         self.req("Anna", "GET", "/my-costs", expect=403)
         self.req("Lia", "GET", "/my-costs", expect=403)
@@ -718,23 +747,23 @@ class Session(Compare):
             self.req("Anna", "POST", "/transactions", {"account_id": twint, "amount": amount, "category_id": category,
                                                        "date": day}, expect=200)
 
-        book(100, salary, "2026-05-04")
-        book(60.35, dining, "2026-05-31T23:30:00+02:00")
-        book(20, dining, "2026-06-30T23:30:00Z")
-        book(5, salary, "2026-04-04")
-        book(5, dining, "2026-04-05")
+        book(100, salary, D("2026-05-04"))
+        book(60.35, dining, D("2026-05-31T23:30:00+02:00"))
+        book(20, dining, D("2026-06-30T23:30:00Z"))
+        book(5, salary, D("2026-04-04"))
+        book(5, dining, D("2026-04-05"))
         this = datetime.now(timezone.utc).strftime("%Y-%m")
         self.req("Anna", "GET", f"/accounts/{twint}/month-check", expect=200)
         self.req("Anna", "GET", f"/accounts/{mine}/month-check", expect=400)
         check = lambda month, expect: self.req("Anna", "POST", f"/accounts/{twint}/month-check/{month}", expect=expect)
         check("2026-5", 400)
         check(this, 400)
-        check("2026-04", 400)
+        check(D("2026-04"), 400)
         check("2025-01", 400)
-        check("2026-05", 200)
-        check("2026-07", 200)
-        book(1, dining, "2026-05-20")
-        check("2026-05", 409)
+        check(D("2026-05"), 200)
+        check(D("2026-07"), 200)
+        book(1, dining, D("2026-05-20"))
+        check(D("2026-05"), 409)
 
     # -- imports
 
@@ -743,7 +772,6 @@ class Session(Compare):
 
     def imports(self):
         self.step = "import file"
-        twint = self.account("Twint", "Anna")
         for who in ("Anna", "Lia", "Max"):
             self.req(who, "GET", "/import/schema", expect=200)
         self.req("Anna", "GET", "/import/template.csv", expect=200)
@@ -763,11 +791,13 @@ class Session(Compare):
             "2026-10-01,Twint,,Groceries,1,,,,,Nichts,", f"2026-10-01,Twint,,Groceries,1,,{long},,,,",
             f"2026-10-01,Twint,,Groceries,1,,,,,,{long}", "2026-10-01,Doppel,,Groceries,1,,,,,,",
         ))
+        bad = D(bad)
         self.import_("Anna", "/import/preview", bad.encode())
         self.import_("Anna", "/import", bad.encode(), expect=400)
         # Ben shares view only with nobody yet: several accounts of one name, and a view-only one
         self.req("Ben", "PUT", f"/shares/{self.user('Anna')}", {"level": "VIEW"}, expect=200)
         view = header + "2026-10-01,Privat,Ben,Groceries,1,,,,,,\n2026-10-01,Doppel,,Groceries,1,,,,,,\n"
+        view = D(view)
         self.import_("Anna", "/import/preview", view.encode())
         self.req("Ben", "PUT", f"/shares/{self.user('Anna')}", {"level": "EDIT"}, expect=200)
         self.import_("Anna", "/import/preview", view.encode())
@@ -776,17 +806,18 @@ class Session(Compare):
             "2026-10-02,Twint,,Groceries,3,in,Retour,,,,r-3\n2026-10-03,Twint,,Transfer,100,in,Bezug,,,,r-4\n"
             "2026-10-04,Twint,,Dining Out,8.8,,Rep,,,E-Velo,r-5\n2026-10-04,Twint,,Dining Out,8.8,,Nochmal,,,,r-5\n"
             "2026-10-04T23:30:00+02:00,Twint,,Salary,8,,,,,,\n")
+        good = D(good)
         self.import_("Anna", "/import/preview", good.encode(), expect=200)
         self.import_("Anna", "/import", good.encode(), expect=200)
         self.import_("Anna", "/import/preview", good.encode())
         self.import_("Anna", "/import", good.encode())
         self.import_("Anna", "/import", good.encode(), include_duplicates="3,4")
-        rows = {"transactions": [{"date": "2026-10-20", "account": "Twint", "category": "Gift", "amount": 20.5}]}
+        rows = {"transactions": [{"date": D("2026-10-20"), "account": "Twint", "category": "Gift", "amount": 20.5}]}
         self.import_("Anna", "/import/preview", json.dumps(rows).encode(), "a.json")
         self.import_("Anna", "/import", json.dumps(rows["transactions"]).encode(), "a.json")
         for data, name in ((b"", "a.csv"), (b"x" * (1024 * 1024 + 1), "a.csv"), (b"\xff\xfe\x00a", "a.csv"),
                            (b'{"transactions": [}', "a.json"), (b'{"rows": []}', "a.json"),
-                           ((header + "2026-10-01,Twint,,Groceries,1,,,,,,\n" * 1001).encode(), "a.csv")):
+                           (D(header + "2026-10-01,Twint,,Groceries,1,,,,,,\n" * 1001).encode(), "a.csv")):
             self.import_("Anna", "/import/preview", data, name, 400)
         self.import_("Anna", "/import/preview", good.encode(), expect=400, changes="{x")
         self.import_("Anna", "/import/preview", good.encode(), expect=400, matches="[1]")
@@ -801,8 +832,7 @@ class Session(Compare):
         for owner in ("Ben", "Rudi"):
             self.req(owner, "POST", "/accounts", {"name": "Zwei", "type": "CASH"}, expect=200)
         self.req("Rudi", "PUT", f"/shares/{self.user('Anna')}", {"level": "EDIT"}, expect=200)
-        self.import_("Anna", "/import/preview", (header + "2026-10-01,Zwei,,Groceries,1,,,,,,\n").encode())
-        assert twint
+        self.import_("Anna", "/import/preview", D(header + "2026-10-01,Zwei,,Groceries,1,,,,,,\n").encode())
 
         self.step = "import rules"
         dining, groceries = self.cat("DINING_OUT"), self.cat("GROCERIES")
@@ -829,7 +859,7 @@ class Session(Compare):
         groceries, salary, dining = self.cat("GROCERIES"), self.cat("SALARY"), self.cat("DINING_OUT")
         # A receipt typed in before the statement: the line confirms it
         typed = self.req("Anna", "POST", "/transactions", {
-            "account_id": mine, "amount": 54.5, "category_id": groceries, "date": "2026-10-05", "description": "Coop"},
+            "account_id": mine, "amount": 54.5, "category_id": groceries, "date": D("2026-10-05"), "description": "Coop"},
             expect=200)["id"]
         card = "Einkauf Bäckerei Muster 06.10.2026, 08:45, Debit Mastercard-Nr. 123456xxxxxx1234"
         lines = [
@@ -871,7 +901,7 @@ class Session(Compare):
         self.req("Anna", "GET", f"/accounts/{mine}/transactions", expect=200)
         for query in ({}, {"unlinked": "true"}):
             self.req("Anna", "GET", f"/accounts/{mine}/bank-rows", query=query, expect=200)
-        self.req("Anna", "GET", f"/accounts/{mine}/payments", query={"date": "2026-10-10", "total": "24.3"},
+        self.req("Anna", "GET", f"/accounts/{mine}/payments", query={"date": D("2026-10-10"), "total": "24.3"},
                  expect=200)
         self.req("Anna", "GET", f"/accounts/{mine}/payments", query={"date": "x", "total": "1"}, expect=422)
 
@@ -883,7 +913,7 @@ class Session(Compare):
 
         coop, shop, restaurant, pay = (row(t) for t in ("Coop Pronto", "Onlineshop Muster", "Restaurant",
                                                         "Gutschrift Arbeitgeber"))
-        assert of(coop) == typed
+        assert of(coop) == typed and pay
         booking = of(shop)
         self.req("Anna", "DELETE", f"/transactions/{typed}/bank-rows/{shop}", expect=404)
         self.req("Anna", "DELETE", f"/transactions/{booking}/bank-rows/{shop}", expect=200)
@@ -905,7 +935,6 @@ class Session(Compare):
         self.req("Ben", "PUT", f"/transactions/{of(restaurant)}", {"items": [
             {"name": "Teller", "amount": 20, "category_id": dining}]}, expect=200)
         self.req("Ben", "PUT", f"/transactions/{of(restaurant)}", {"difference_accepted": True}, expect=200)
-        assert pay
 
     def migros_import(self):
         self.step = "migros"
@@ -1025,7 +1054,7 @@ class Session(Compare):
         edge("POST", "/wishes", wish, "best_shop", [long(120)], [long(121)])
         edge("POST", "/wishes", wish, "notes", [long(1000)], [long(1001)])
         edge("POST", "/wishes", wish, "best_url", ["http://" + "x" * 993], ["http://" + "x" * 994, "HTTP://x", " http://x"])
-        asset = {"name": "a", "price": 1, "purchase_date": "2026-01-01", "lifespan_years": 1, "owner_id": anna}
+        asset = {"name": "a", "price": 1, "purchase_date": D("2026-01-01"), "lifespan_years": 1, "owner_id": anna}
         edge("POST", "/assets", asset, "name", [long(300)], ["  "])
         edge("POST", "/assets", asset, "lifespan_years", [1, 100], [0, 101, 1.5])
         edge("POST", "/assets", asset, "price", [0.01], [0, -1])
@@ -1055,8 +1084,8 @@ class Session(Compare):
         plain = {**booking, "amount": 1, "category_id": groceries}
         edge("POST", "/transactions", plain, "reference", [long(200)], [long(201)])
         edge("POST", "/transactions", plain, "description", [long(5000), "a\u0000b", "\U0001F6B2 ü"], [])
-        edge("POST", "/transactions", plain, "date", ["2026-10-01", "2026-10-01T10:11:12.123456+02:00",
-                                                     "2026-10-01 10:11", "2026-10-01t10:11:12z"],
+        edge("POST", "/transactions", plain, "date", [D("2026-10-01"), D("2026-10-01T10:11:12.123456+02:00"),
+                                                     D("2026-10-01 10:11"), D("2026-10-01t10:11:12z")],
              ["01.10.2026", "2026-13-01", "soon"])
         edge("POST", f"/users/{anna}/emails", {}, "address", [], ["a@" + "x" * 250 + ".ch"])
         edge("POST", "/reports/ask", {}, "question", [], [long(301), " "])
@@ -1072,7 +1101,7 @@ class Session(Compare):
     # -- receipts, mails, photos
 
     def receipt(self, **over):
-        answer = {"shop": "Sportladen", "date": "2026-10-20", "total": 45.5, "items": [
+        answer = {"shop": "Sportladen", "date": D("2026-10-20"), "total": 45.5, "items": [
             {"name": "Jogurt", "amount": 3.5, "category": "Groceries", "tags": ["Velo", "nichts"]},
             {"name": "Pumpe", "amount": "CHF 41,00", "category": "???"}]}
         return json.dumps({**answer, **over})
@@ -1085,7 +1114,9 @@ class Session(Compare):
                                                        expect=expect)
         read("a.png", picture(seed=3))
         read("a.jpg", picture("JPEG", (2400, 900), 4))
+        self.asked()
         read("a.pdf", pdf([["Muster AG", "Brot 3.50", "Total CHF 3.50"]]))
+        self.asked(pdf=True)
         read("s.pdf", pdf([[]] * 6, scanned=True))
         read("m.eml", mail("shop@example.ch", "<r@example.ch>", body="Tel. 044 123 45 67\nTotal CHF 9.00\n"))
         self.asked()
@@ -1104,10 +1135,9 @@ class Session(Compare):
         ask = lambda question, expect=200, **over: self.req(
             "Anna", "POST", "/reports/ask", {"question": question, **over}, expect=expect)
         self.stack.ai(answer=json.dumps({"kind": "expense", "category": "Dining Out", "tag": None,
-                                         "from": "2026-10", "to": "2026-10", "compare": True}))
+                                         "from": D("2026-10"), "to": D("2026-10"), "compare": True}))
         ask("Wie viel auswärts essen?")
         ask("x", user_id=self.user("Lia"))
-        ask("x", 403, user_id=self.user("Ben")) if False else None
         ask("x", 404, user_id="nope")
         ask("  ", 422)
         ask("secret" + "x" * 400, 422)
@@ -1237,7 +1267,7 @@ class Session(Compare):
 
     def removal(self):
         self.step = "removal"
-        mx, rudi, half, ben = self.user("Max"), self.user("Rudi"), self.ids["half"], self.user("Ben")
+        mx, half = self.user("Max"), self.ids["half"]
         anna = self.user("Anna")
         maxs = self.account("Max Konto", "Max")
         self.req("Max", "PUT", f"/shares/{anna}", {"level": "EDIT"}, expect=200)
@@ -1266,7 +1296,6 @@ class Session(Compare):
         items[0]["to"] = f"split:{half}"
         self.req("Anna", "DELETE", f"/users/{mx}", {"items": items}, expect=200)
         self.req("Anna", "GET", "/users/removed", expect=200)
-        assert rudi and ben and anna
 
     def session(self):
         self.ids = {}
@@ -1303,7 +1332,7 @@ class Session(Compare):
             for account in ids["accounts"]:
                 for path in ("transactions", "bank-rows", "month-check"):
                     self.req(who, "GET", f"/accounts/{account}/{path}")
-                self.req(who, "GET", f"/accounts/{account}/payments", query={"date": "2026-10-10", "total": "24.3"})
+                self.req(who, "GET", f"/accounts/{account}/payments", query={"date": D("2026-10-10"), "total": "24.3"})
             for transaction in ids["transactions"]:
                 self.req(who, "GET", f"/transactions/{transaction}")
             for transaction in ids["transactions"][::3]:
@@ -1418,7 +1447,7 @@ def limits(stack, a, lang, session):
     session.req("Anna", "POST", f"/inbox/photos/{session.ids['photo']}/open", expect=200)
 
     session.step = "used up"
-    anna, ben = session.user("Anna"), session.user("Ben")
+    anna = session.user("Anna")
     both(RECEIPT_AI_READS_PER_HOUR="1")
     stack.ai(answer=session.receipt())
     session.settle(("reading",))
@@ -1442,11 +1471,10 @@ def limits(stack, a, lang, session):
     session.settle(("reading",))
     session.rows("photo with the reads used up")
     session.req("Anna", "GET", "/inbox/photos", expect=200)
-    assert ben
     stack.stop_all()
 
 
-def run_swapped(stack, a, first, lang, patterns, routes_of):
+def run_swapped(stack, a, first, lang, patterns):
     data = Path(a.tmp) / f"session-{lang}"
     people_again(stack, lang)
     # Python runs on what Go wrote, Go on what Python wrote
@@ -1467,21 +1495,58 @@ def people_again(stack, lang):
     stack.ctl("remove", name="Rudi")
 
 
+# Lia is a child with an allowance, accounts, bookings, a budget and a wish of her own
+HIDE = ("update users set privacy_enabled=1 where username='Lia'",)
+UNSHARE = (
+    "delete from shares where owner_id=(select id from users where username='Lia')"
+    " and grantee_id=(select id from users where username='Anna')",
+    "insert into shares (id, owner_id, grantee_id, level) select '11111111-1111-4111-8111-111111111111', l.id, a.id,"
+    " 'NONE' from users l, users a where l.username='Lia' and a.username='Anna'",
+)
+# (name, what is changed in both databases, whether Anna and Ben may then see Lia's bookings)
+ROUNDS = (
+    ("", (), None),
+    (", a child hides their money", HIDE, (403, 403)),
+    (", hidden and not shared with Anna", HIDE + UNSHARE, (403, 403)),
+    (", not shared with Anna", UNSHARE, (403, 200)),
+)
+
+
 def run_views(stack, a, lang, patterns):
     """Both read the same data (Python's from the session): every GET, with the same ids, byte for byte where it is."""
     source = Path(a.tmp) / f"session-{lang}" / "py"
-    base = Path(a.tmp) / f"views-{lang}"
-    copy_data(source, base / "py")
-    copy_data(source, base / "go")
-    people_again(stack, lang)
-    stack.start("py", base / "py")
-    stack.start("go", base / "go")
-    session = new_compare(stack, f"same data {lang}", lang, patterns, route_list(stack))
-    session.own_ids = False
-    session.views()
-    session.rows("the views", once=True)
-    stack.stop_all()
-    return session
+    found = []
+    for number, (name, changes, sight) in enumerate(ROUNDS):
+        base = Path(a.tmp) / f"views-{lang}-{number}"
+        for side in ("py", "go"):
+            copy_data(source, base / side)
+            con = sqlite3.connect(base / side / "budget.db")
+            with con:
+                for statement in changes:
+                    con.execute(statement)
+            con.close()
+        people_again(stack, lang)
+        stack.start("py", base / "py")
+        stack.start("go", base / "go")
+        session = new_compare(stack, f"same data {lang}{name}", lang, patterns, route_list(stack))
+        session.own_ids = False
+        if sight:
+            lia = session.user("Lia")
+            for table, column in (("accounts", "user_id"), ("budgets", "user_id"), ("wishes", "owner_id")):
+                if not session.select(f"select id from {table} where {column}=?", lia):
+                    session.fail("SCRIPT", f"the child has no {table} to hide")
+            theirs = session.account("Jugendkonto", "Lia")
+            if not session.select("select id from transactions where account_id=?", theirs):
+                session.fail("SCRIPT", "the child has no bookings to hide")
+            session.step = "sight"
+            for who, expect in zip(("Anna", "Ben"), sight):
+                session.req(who, "GET", f"/accounts/{theirs}/transactions", expect=expect)
+        session.views()
+        session.rows("the views", once=True)
+        stack.stop_all()
+        print(f"  {session.name}: done, {len(session.diffs)} difference(s)", flush=True)
+        found.append(session)
+    return found
 
 
 # --- crossing over ----------------------------------------------------------------------------------------------------
@@ -1549,7 +1614,7 @@ def crossover(stack, a, lang, order, patterns, report):
         for amount in (10.05, 0.1, 33.335):
             call("Anna", "POST", "/transactions", json={"account_id": account, "amount": amount,
                                                         "category_id": categories["DINING_OUT"],
-                                                        "date": f"2026-0{month}-02"})
+                                                        "date": D(f"2026-0{month}-02")})
         statement = bank(
             (IBAN_A, f"2026-0{month}-10", f"Einkauf Laden {stop} 09.0{month}.2026, 08:45, Debit Mastercard-Nr. 1234",
              "-21.30", f"{stop}00.00"),
@@ -1593,7 +1658,7 @@ def crossover(stack, a, lang, order, patterns, report):
             for attachment in (opened["attachment_id"], released["attachment_id"]):
                 booked = call("Anna", "POST", "/transactions", json={
                     "account_id": account, "amount": 9.5, "category_id": categories["GROCERIES"],
-                    "date": f"2026-0{month}-13", "attachment_ids": [attachment]})
+                    "date": D(f"2026-0{month}-13"), "attachment_ids": [attachment]})
                 call("Anna", "GET", f"/attachments/{attachment}")
                 assert booked
             again = http.post(stack.base[side] + "/api/v1/inbound",
@@ -1621,8 +1686,62 @@ def crossover(stack, a, lang, order, patterns, report):
 # --- the deliberate differences ---------------------------------------------------------------------------------------
 
 
+# What each line of `deliberate` must answer: (Python's status, Go's) and, where the statuses are alike but the answers
+# aren't, a pattern for each answer. Alike statuses without patterns mean equal answers.
+EXPECTED = {
+    "strict: an amount as text": (200, 422),
+    "strict: true as an amount": (200, 422),
+    "strict: 1 for true": (200, 422),
+    "strict: a booking date as a number": (200, 422),
+    "strict: total=' 1' of payments": (200, 422),
+    "strict: a day with a time": (200, 422),
+    "strict: split percentage as text": (400, 422),
+    "strict: 5.0 years": (200, 422),
+    "whole amounts": (200, 200, r'"balance":-?\d+\.0,', r'"balance":-?\d+,'),
+    "login before the body": (422, 401),
+    "null changes nothing: users": (500, 200),
+    "null changes nothing: category name": (500, 200),
+    "null changes nothing: tag name": (500, 200),
+    "null changes nothing: account name": (500, 200),
+    "null changes nothing: booking date": (500, 200),
+    "null changes nothing: budget limit": (500, 200),
+    "account type null": (422, 200),
+    "HEAD on a route": (405, 200),
+    "HEAD on a file": (405, 200),
+    "malformed Range": (400, 416),
+    "Range beyond the file": (416, 416, r"^416 $", r"failed to overlap"),
+    "broken form, not logged in": (400, 401),
+    "broken form, logged in": (400, 422),
+    "slash at the end": (307, 404),
+    "/docs": (200, 404),
+    "/redoc": (200, 404),
+    "malformed cookie": (401, 401),
+    "unknown method": (405, 405),
+    "limit beyond 64 bits": (500, 422),
+    "broken JSON in an import": (400, 400),
+    "number with a huge exponent in a bank file": (500, 200),
+    "price that rounds to 0.00": (500, 422),
+    "lease ending after 9999": (500, 500),
+    "the list of investments afterwards": (500, 200),
+    "remove a person, delete their tagged investment": (500, 200),
+    "receipt mail: two From headers": (403, 403),
+    "receipt mail: unclosed quote then From": (200, 403),
+    "receipt mail: name in gb2312": (200, 200),
+    "receipt mail: name in utf-7": (200, 403),
+    "receipt mail: name in iso-2022-jp": (200, 403),
+    "receipt mail: an empty From beside the own one": (200, 403),
+    "receipt mail: blank inside the address": (200, 403),
+    "receipt mail: a group": (200, 403),
+    "a receipt mail as a file, its text in x-nope": (500, 400),
+    "a receipt mail as a file, its text in utf-7": (200, 400),
+    "item person empty text": (500, 500),
+}
+
+
 def deliberate(stack, a, report):
-    """Each line of the spec's list, shown with what each backend answers."""
+    """Each line of the spec's list, shown with what each backend answers, and judged against EXPECTED. Returns what
+    is not as expected."""
+    wrong, judged = [], set()
     base = Path(a.tmp) / "deliberate"
     people(stack, "en")
     stack.start("py", base / "py")
@@ -1666,16 +1785,31 @@ def deliberate(stack, a, report):
     setup("go")
 
     def show(title, who, method, path, **kw):
-        out = []
+        answers = []
         for side in ("py", "go"):
             x = ids[side]
             filled = {k: (json.loads(json.dumps(v) % x) if k == "json" else v) for k, v in kw.items()}
             if "content" in filled:
                 filled["content"] = filled["content"] % x
-            out.append(short(call(side, who, method, path % x, **filled)))
-        same = "SAME" if UUID.sub("#", out[0]).rstrip() == UUID.sub("#", out[1]).rstrip() else "differ"
+            answers.append(call(side, who, method, path % x, **filled))
+        out = [short(r) for r in answers]
+        whole = [f"{r.status_code} {r.text}" for r in answers]
+        same = UUID.sub("#", whole[0]).rstrip() == UUID.sub("#", whole[1]).rstrip()
+        want = EXPECTED.get(title)
+        if want is None:
+            ok = False
+        elif (answers[0].status_code, answers[1].status_code) != want[:2]:
+            ok = False
+        elif want[2:]:
+            ok = all(re.search(pattern, text) for pattern, text in zip(want[2:], whole))
+        else:
+            ok = want[0] != want[1] or same
+        judged.add(title)
         report.append(f"{title}\n    {method} {path} {kw.get('json', kw.get('params', ''))}\n"
-                      f"    Python: {out[0]}\n    Go:     {out[1]}   [{same}]")
+                      f"    Python: {out[0]}\n    Go:     {out[1]}   [{'SAME' if same else 'differ'}]")
+        if not ok:
+            wrong.append(f"[deliberate] {title}: expected {want}, got {out[0]!r} / {out[1]!r}")
+            print("DIFF", wrong[-1][:700], flush=True)
 
     body = {"account_id": "%(account)s", "category_id": "%(groceries)s"}
     show("strict: an amount as text", "Anna", "POST", "/transactions", json={**body, "amount": "5"})
@@ -1765,9 +1899,10 @@ def deliberate(stack, a, report):
         "account_id": "%(account)s", "items": [{"name": "x", "amount": 1, "category_id": "%(groceries)s",
                                                 "person_id": ""}]})
     for side in ("py", "go"):
-        log = stack.logs(side)
-        report.append(f"log lines per request, {side}: "
-                      f"{sum(1 for line in log.splitlines() if '/api/v1/me' in line)} for /api/v1/me")
+        lines = sum(1 for line in stack.logs(side).splitlines() if "/api/v1/me" in line)
+        report.append(f"log lines per request, {side}: {lines} for /api/v1/me")
+        if bool(lines) != (side == "py"):
+            wrong.append(f"[deliberate] log lines per request: {lines} in {side}'s log")
     stack.stop_all()
 
     # Settings read at the start
@@ -1782,9 +1917,14 @@ def deliberate(stack, a, report):
         try:
             stack.start(side, folder)
             report.append(f"    {side}: starts")
+            wrong.append(f"[deliberate] {side} starts on an unknown schema version")
         except SystemExit as error:
             report.append(f"    {side}: does not start: {str(error)[-200:].strip()}")
+            if "9999" not in str(error):
+                wrong.append(f"[deliberate] {side} does not start for another reason: {str(error)[-300:]}")
         stack.stop(side)
+    wrong += [f"[deliberate] {title}: not shown" for title in EXPECTED if title not in judged]
+    return wrong
 
 
 # --- main -------------------------------------------------------------------------------------------------------------
@@ -1807,7 +1947,7 @@ def main():
     only = set(a.only.split(","))
     stack = Stack(a)
     patterns = message_patterns()
-    sessions, crossed, shown = [], [], []
+    sessions, crossed, shown, unexpected = [], [], [], []
     routes = []
     try:
         firsts = {}
@@ -1819,35 +1959,34 @@ def main():
                 sessions.append(first)
                 routes = first.routes
                 print(f"== limits {lang}: AI and mail off, reads used up", flush=True)
-                keep = dict(stack.base)
                 people_again(stack, lang)
                 limits(stack, a, lang, first)
-                assert keep is not None
             if "swapped" in only:
                 print(f"== swapped {lang}: each goes on with the other's data", flush=True)
-                sessions.append(run_swapped(stack, a, firsts[lang], lang, patterns, None))
+                sessions.append(run_swapped(stack, a, firsts[lang], lang, patterns))
             if "views" in only:
                 print(f"== same data {lang}: every GET for every person", flush=True)
-                sessions.append(run_views(stack, a, lang, patterns))
+                sessions.extend(run_views(stack, a, lang, patterns))
         if "crossover" in only:
             for order in (("py", "go", "py", "go"), ("go", "py", "go", "py")):
                 print(f"== crossover {' -> '.join(order)} on one data folder", flush=True)
                 crossover(stack, a, "de", order, patterns, crossed)
         if "deliberate" in only:
             print("== deliberate differences", flush=True)
-            deliberate(stack, a, shown)
+            unexpected = deliberate(stack, a, shown)
     finally:
         stack.stop_all()
 
     for line in shown:
         print(line)
-    diffs = [d for s in sessions for d in s.diffs] + crossed
+    diffs = [d for s in sessions for d in s.diffs] + crossed + unexpected
     print("== summary")
     for s in sessions:
         print(f"  {s.name}: {s.stats['requests']} requests, {s.stats['rows compared']} rows, "
               f"{s.stats['files compared']} files, {s.stats['export files equal']} export files, "
               f"{s.stats['AI requests compared']} AI requests, {len(s.diffs)} difference(s); "
-              f"4/4.0: {s.stats['numbers answered as 4 by one and 4.0 by the other']}")
+              f"4/4.0: {s.stats['numbers answered as 4 by one and 4.0 by the other']}; export lines accepted for their "
+              f"times: {s.stats['export lines accepted: times of creation differ']}")
     if routes:
         met = {key for s in sessions for key in s.met_routes}
         all_routes = {(m, t) for m, t, _ in routes}
