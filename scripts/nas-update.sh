@@ -12,7 +12,8 @@
 # backup (db-backups/budget-<time>.files, hard links, which take no room). An undo brings back from it what the new
 # version deleted, and first copies what is newer than the backup to db-backups/undone-files-<time>/: the app would
 # delete that as files without a booking. The script never deletes these copies, nor the snapshot an undo has used
-# (db-backups/undone-before-<time>).
+# (db-backups/undone-before-<time>). The app may write in the receipt folder and this script runs as root, so it follows
+# no link there.
 #
 # Usage:   nas-update.sh [--force] [APP_DIR]
 #   APP_DIR  folder containing the compose file (compose.yaml, docker-compose.yml, ...)
@@ -522,6 +523,25 @@ same_data() {
 
 # --- the receipt files -------------------------------------------------------------------------------------------------
 
+# The app may write in the mounted folder that the receipts are in, and this script runs as root: a link in the place
+# of the receipt folder, or of a folder between it and the mounted one, would lead it elsewhere. Links on the way to
+# the mounted folder are the family's own. True if there is such a link, left in $link
+linked_receipts() {
+    local source mounted="" path=$receipts
+    link=""
+    [ -n "$receipts" ] || return 1
+    while IFS= read -r source; do
+        case "$receipts/" in "$source"/*) [ ${#source} -le ${#mounted} ] || mounted=$source ;; esac
+    done < <(docker inspect -f '{{range .Mounts}}{{println .Source}}{{end}}' "$backend_cid" 2>/dev/null)
+    [ -n "$mounted" ] || mounted=${receipts%/*}
+    while [ -n "$path" ] && [ "$path" != "$mounted" ]; do
+        [ ! -L "$path" ] || link=$path
+        path=${path%/*}
+    done
+    [ -n "$link" ]
+}
+about_link() { echo "the receipt folder is reached through a link ($link): put a folder back in its place"; }
+
 # The files of a folder, or with more arguments those that "find" picks, as names from inside it (@eaDir is Synology's)
 files_in() { # <folder> [find test...]
     local folder=$1
@@ -535,12 +555,18 @@ list_receipts() {
         echo "The receipt folder can't be reached: ${receipts:-unknown}" >&2
         return 1
     fi
+    if linked_receipts; then
+        about_link >&2
+        return 1
+    fi
     [ -e "$receipts" ] || return 0
     files_in "$receipts" "$@"
 }
 
 # The names on stdin that aren't among those in $1 (as a "file": thousands of names are too long for an argument)
 not_among() { awk 'NR == FNR { there[$0] = 1; next } !($0 in there)' <(printf '%s\n' "$1") -; }
+# And those that are
+among() { awk 'NR == FNR { there[$0] = 1; next } $0 in there' <(printf '%s\n' "$1") -; }
 
 # --- the snapshot ------------------------------------------------------------------------------------------------------
 
@@ -555,6 +581,8 @@ take_snapshot() {
     local snapshot
     snapshot=$(snapshot_of "$backup")
     rm -rf "$SNAPSHOT_PARTIAL"
+    # Before anything is copied from it. A link inside it is copied as a link, never what it leads to
+    ! linked_receipts || { about_link >&2; return 1; }
     if [ -e "$receipts" ]; then
         cp -al "$receipts/." "$SNAPSHOT_PARTIAL" \
             || { rm -rf "$SNAPSHOT_PARTIAL" && cp -a "$receipts/." "$SNAPSHOT_PARTIAL"; } || return 1
@@ -584,11 +612,12 @@ receipts_to_keep() {
     {
         printf '%s\n' "$newer"
         printf '%s\n' "$all" | not_among "$before"
-        # There at the time, but with another content now
+        # There at the time, but with another content now. Only what is a file on both sides, reached through folders
+        # only: a comparison would follow a link
         while IFS= read -r name; do
-            [ -n "$name" ] && [ -e "$snapshot/$name" ] || continue
+            [ -n "$name" ] || continue
             [ "$receipts/$name" -ef "$snapshot/$name" ] || cmp -s "$receipts/$name" "$snapshot/$name" || printf '%s\n' "$name"
-        done <<<"$all"
+        done <<<"$(printf '%s\n' "$all" | among "$before")"
     } | sed '/^$/d' | sort -u
 }
 
@@ -629,15 +658,22 @@ keep_receipts() {
     find_copies
 }
 
+# A link that stands where the snapshot has a folder or a file is removed, not followed
+remove_link() {
+    [ -L "$1" ] || return 0
+    rm -f "$1" || return 1
+    log "Removed a link that stood in the place of ${1#"$receipts"/}; what it led to is not touched"
+}
+
 # The folders of the snapshot, with their owner and rights: one the new version removed must not come back as root's
-# only, or the app couldn't write there
+# only, or the app couldn't write there. A folder comes before those inside it
 put_back_folders() {
     local folders name target like
     folders=$(cd "$snapshot" && find . -name @eaDir -prune -o -type d -print) || return 1
     while IFS= read -r name; do
         target="$receipts/$name"
         like=$(stat -c '%u:%g %a' "$snapshot/$name") || return 1
-        mkdir -p "$target" || return 1
+        remove_link "$target" && mkdir -p "$target" || return 1
         [ "$(stat -c '%u:%g %a' "$target")" = "$like" ] \
             || { chown "${like% *}" "$target" && chmod "${like#* }" "$target"; } || return 1
     done <<<"$folders"
@@ -652,8 +688,10 @@ put_back() {
     while IFS= read -r name; do
         [ -n "$name" ] || continue
         from="$snapshot/$name" to="$receipts/$name"
+        remove_link "$to" || return 1
         [ -e "$to" ] && { [ "$from" -ef "$to" ] || cmp -s "$from" "$to"; } && continue
-        ln -f "$from" "$to" || { cp -p "$from" "$to.partial" && mv -f "$to.partial" "$to"; } || return 1
+        # "cp" would write through a link of that name
+        ln -f "$from" "$to" || { rm -f "$to.partial" && cp -p "$from" "$to.partial" && mv -f "$to.partial" "$to"; } || return 1
         count=$((count + 1))
     done <<<"$files" || return 1
     sync || return 1
@@ -666,7 +704,8 @@ report_missing() {
     local snapshot now gone kept
     snapshot=$(snapshot_of "$backup")
     [ -n "$old_backend" ] && [ -d "$snapshot" ] || return 0
-    now=$(list_receipts) || return 0
+    # Behind a link in the folder's place, nothing of the app's is left
+    if linked_receipts; then now=""; else now=$(list_receipts) || return 0; fi
     gone=$(files_in "$snapshot" | not_among "$now" | sed '/^$/d' | wc -l)
     [ "$gone" -gt 0 ] || return 0
     if [ "$gone" -le "$MISSING_OK" ]; then
@@ -828,6 +867,7 @@ start_of() { docker inspect -f '{{.Id}} {{.State.StartedAt}}' "$1" 2>/dev/null; 
 
 # The database and the receipt files back to what they were before the update. What the new version left is kept first
 put_back_data() { # <why the update is undone>
+    ! linked_receipts || stop_undo "$1" "$(about_link)"
     same_data || stop_undo "$1" "$differs"
     keep_snapshot 2>>"$LOG_FILE" || stop_undo "$1" "the snapshot of the receipts, $(snapshot_of "$backup"), is missing"
     keep_database || stop_undo "$1" "the database as the new version left it can't be copied"
@@ -925,7 +965,12 @@ finish_cut_off_update() {
             start_app
             ! wait_healthy || leave_as_it_is
             # Only the backend's own health says whether it may have been used
-            ! backend_answers || fail "$why. It was started since then: the backend works, the frontend doesn't ($status). Nothing is restored. Start the frontend (sudo docker-compose up -d --no-deps frontend), then run nas-update.sh again"
+            if backend_answers; then
+                # So that the command below starts the frontend from before, not perhaps the new one that doesn't work
+                [ -z "$old_frontend" ] || docker tag "$old_frontend" "$frontend_image" 2>>"$LOG_FILE" \
+                    || log "FAILED: $frontend_image can't be given back to the version from before"
+                fail "$why. It was started since then: the backend works, the frontend doesn't ($status). Nothing is restored. Start the frontend (sudo docker-compose up -d --no-deps frontend), then run nas-update.sh again"
+            fi
         fi
     else
         read_marker "$STARTED"
@@ -1111,6 +1156,7 @@ fi
 # Before anything is stopped or made anew: the backend to come must have the data that the present one has
 if [ -n "$backend_cid" ]; then
     find_data || not_updating "the database or the receipt folder of the backend can't be found on this machine"
+    ! linked_receipts || not_updating "$(about_link)"
     same_data || not_updating "$differs"
 fi
 log "Updating:${changed:- (forced)}"
