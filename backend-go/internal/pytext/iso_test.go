@@ -61,3 +61,12 @@ func TestISOAndIntAsPython(t *testing.T) {
 		}
 	}
 }
+
+// An offset of a microsecond west of UTC. Not in the table: Python's patch releases disagree (3.14.4 gives 0, 3.14.11
+// -1 microsecond). No page sends it. Go gives 0.
+func TestISOOffsetOfAMicrosecondWestOfUTC(t *testing.T) {
+	got, ok := FromISO("2026-09-01T12:00-00:00:00.000001")
+	if !ok || got.Offset == nil || *got.Offset != 0 {
+		t.Errorf("%v %v, want an offset of 0", ok, got.Offset)
+	}
+}

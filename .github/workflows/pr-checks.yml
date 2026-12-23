@@ -31,9 +31,12 @@ jobs:
           fi
           echo "✅ No large files detected"
       
+      # Without the Postgres detector: this app has no Postgres, and the Go backend's tests refuse such addresses with
+      # invented passwords, which the detector reports
       - name: Check for secrets
         uses: trufflesecurity/trufflehog@v3.100.2
         with:
+          extra_args: --exclude-detectors=postgres
           path: ./
           base: ${{ github.event.pull_request.base.sha }}
           head: ${{ github.event.pull_request.head.sha }}

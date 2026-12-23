@@ -5,6 +5,9 @@
     venv/bin/python scripts/python-values.py --list      their names
     venv/bin/python scripts/python-values.py NAME ...    only these
 
+CI makes them again and compares (.github/workflows/ci-cd.yml), with the exact Python version named there: patch releases
+can read odd input differently, so use that version for a table you commit.
+
 Invented values only, and the same ones on every run (each table seeds its own random numbers).
 """
 
@@ -855,8 +858,10 @@ ODD_LINES = [
     "Content-Type: message/rfc822\nFrom x\nContent-Disposition: attachment; filename=a.eml\n\nSubject: s\n\n",
     # Several From headers, one of them empty or unreadable: Python reads nobody
     "From:\nFrom: max@example.ch\n\n", "From: max@example.ch\nFrom: \n\n", "From:\nfrom:  \nFrom: max@example.ch\n\n",
-    'From: "\nFrom: max@example.ch\n\n', "From: max@example.ch\nFrom: undisclosed:;\n\n",
+    "From: max@example.ch\nFrom: undisclosed:;\n\n",
     "From: max@example.ch\nFrom: junk\n\n",
+    # Not here: an unclosed quote in an empty From before a second one. Python's patch releases read it differently
+    # (inbox/summary_test.go)
 ]
 
 PART_HEADERS = [
@@ -1783,7 +1788,7 @@ def wish_steps():
     return {"setup": setup, "steps": steps}
 
 
-# ---- Reading receipts and asking about spending: what is filtered, sent and taken from an answer (Task 9) ----
+# ---- Reading receipts and asking about spending: what is filtered, sent and taken from an answer ----
 
 PERSONAL_TEXTS = [
     "",
@@ -2425,6 +2430,10 @@ def iso_values():
         fixed.append("".join(base))
     iso = []
     for text in fixed:
+        # Python's patch releases give this offset as 0 or as -1 microsecond (pytext/iso_test.go). It stays in the list
+        # above, so that the made-up cases stay the same
+        if text == "2026-09-01T12:00-00:00:00.000001":
+            continue
         try:
             value = datetime.fromisoformat(text)
         except ValueError:
