@@ -258,12 +258,15 @@ The waiting mails are files in `data/attachments/inbox`; they are part of the at
 
 ## Updates
 New images are published as `latest` whenever a change is pushed to `main` and CI passes.
-Set up [Automatic Updates](#automatic-updates) to install them nightly, or update by hand:
+Set up [Automatic Updates](#automatic-updates) to install them nightly, or run the same script by hand:
 
 ```bash
-sudo docker-compose pull
-sudo docker-compose up -d
+sudo /volume1/docker/family-budget/nas-update.sh
 ```
+
+Don't update with `docker-compose pull` and `up -d`: that makes no backup, can't go back, and keeps no copy of new
+receipts. `sudo docker-compose up -d` on its own is for a changed setting (below), and never while
+`db-backups/` has a file starting with `UPDATE-` or `UNDO-`.
 
 Updates never change your `compose.yaml` or `.env`. When a new feature needs a setting, it is listed in the
 backend's `environment:` of this repository's [`docker-compose.yml`](docker-compose.yml): add the same line to the
@@ -279,16 +282,21 @@ sudo docker exec budget-backend printenv | cut -d= -f1 | sort
 
 `scripts/nas-update.sh` checks for new app images and installs them. Run nightly by DSM's Task Scheduler, it:
 
-1. pulls the backend and frontend images; if nothing is new, it only checks that the backend is healthy
-   and stops,
-2. backs up the database to `db-backups/` with SQLite's online-backup API (a consistent copy while
-   the app runs; keeps at least the newest 5 and everything from the last 7 days),
-3. keeps the running images tagged as `:previous` for [rolling back](#rolling-back-an-update),
-4. restarts the app and waits until the backend is healthy, logging to `logs/update.log`.
+1. backs up the database to `db-backups/` when it changed since the last backup (a consistent copy while the app
+   runs, checked before it counts as a backup; it keeps at least the newest 5 and everything from the last 7 days),
+2. pulls the backend and frontend images; if nothing is new, it only checks that the app is healthy and stops,
+3. keeps the running images tagged as `:previous`, stops the old backend and backs up once more,
+4. restarts the app and waits until the backend is healthy and the frontend leads to it,
+5. if it isn't within 5 minutes, [puts the old images and the database back](#rolling-back-an-update),
+
+logging to `logs/update.log`. An update that was cut off (a power cut) is finished or undone by the next run. A run
+that had to undo something ends as failed, so the Task Scheduler's mail tells you.
 
 It finds the compose file by its usual names (`compose.yaml`, `docker-compose.yml`, ...) and never
 changes it or `.env`. It also removes dangling (untagged) Docker images to save space, including
-those of other projects on the NAS.
+those of other projects on the NAS. `db-backups/` and `logs/` are readable by root only.
+
+The database backups don't hold the receipt files: the NAS's own backup of `data/` must cover them.
 
 ### Setup
 1. Copy `scripts/nas-update.sh` into the app folder (next to `compose.yaml`) and make it executable,
@@ -314,7 +322,9 @@ If the images are private, log in to the registry once **as root**, since the ta
 
 ### Database updates
 A new version brings its database changes as migrations (`backend/app/migrations`), and the backend applies them
-itself when it starts. Nothing to do by hand. `nas-update.sh` backs up the database first.
+itself when it starts. Nothing to do by hand. `nas-update.sh` backs up the database first. The
+[Go backend](#trying-the-go-backend) doesn't migrate: it needs a database at version `0024`, the current one. An
+older backup (from before `0024`) is first put back and started with the last Python image, which brings it up to date.
 
 - A database from before migrations existed is brought up to date on its first start.
 - The backend's log shows a warning if old data has broken links between records (e.g. `Broken links in the database:
@@ -322,31 +332,116 @@ itself when it starts. Nothing to do by hand. `nas-update.sh` backs up the datab
 - An older version doesn't understand a newer database, so a rollback also restores the backup (below).
 
 ### Rolling back an update
-If a new version misbehaves, go back to the previous one. First **disable the scheduled task**,
-otherwise the next night installs the same version again. Then, in the app folder:
+
+**A broken update undoes itself.** `nas-update.sh` puts the old images and the database from just before the update
+back, and the app runs as before. What the new version had left is kept in `db-backups/`:
+
+- `undone-<time>.sqlite.gz`: the database as the new version left it,
+- `undone-files-<time>/`: the receipt files and waiting mails that are newer than the backup. The old database doesn't
+  know them, so the app deletes them from `data/attachments/` within a day; these copies are all that is left of them.
+  Nothing deletes these folders: delete them yourself once you don't need them.
+
+To get such a receipt into the app again, copy it to your computer and upload it. The files have no ending: `file
+<name>` says what each one is (add `.jpg`, `.pdf` or `.eml`).
+
+**If the log says `THE UNDO STOPPED`** (the copies couldn't be made, e.g. the disk is full): the database is not
+changed and nothing is lost, but the app is stopped. Make room, then run the script again; it finishes the undo.
+
+**If the log says `THE ROLLBACK FAILED TOO`** or `an earlier update couldn't be undone`: the message names the backup,
+the images from before and the file to delete afterwards. Don't delete anything else. Copy the whole app folder first.
+
+**A version that is healthy but behaves wrongly** you can change back by the [image name](#the-way-back) (Python and
+Go), which keeps the database with everything entered since. To go back to the previous version of the same backend,
+first **disable the scheduled task**, then point its name at the previous image and recreate it:
 
 ```bash
 cd /volume1/docker/family-budget
-# 1. Point latest at the previous images (frontend only if it was updated; see logs/update.log)
 sudo docker tag ghcr.io/frankandreas/family-budget-dashboard/backend:previous ghcr.io/frankandreas/family-budget-dashboard/backend:latest
-sudo docker tag ghcr.io/frankandreas/family-budget-dashboard/frontend:previous ghcr.io/frankandreas/family-budget-dashboard/frontend:latest
+sudo docker-compose up -d backend
+sudo docker restart budget-frontend
+```
 
-# 2. Restore the database from the backup taken right before the update
-#    (the new version may have changed it). Changes made since the update are lost.
+(`backend-go` instead of `backend` in both names for the Go backend. Right after a switch between Python and Go,
+`:previous` under the new name is the other backend: use [the way back](#the-way-back) then.) This keeps the database,
+too. Re-enable the task once a fixed version is published.
+
+**Restoring a database backup** throws away everything entered since, so it is the last resort, for damaged data.
+Copy the receipt files first: the app deletes those the old database doesn't know.
+
+```bash
+cd /volume1/docker/family-budget
 sudo docker stop budget-backend
-#    The backup is unpacked next to the database and replaces it only if it is whole: after an
-#    error from gunzip the database is as it was; take an older backup then. Files that a killed
-#    container left beside the database go too: SQLite would apply them to the restored one.
+sudo cp -a data/attachments db-backups/attachments-before-restore
+# The backup is unpacked next to the database and replaces it only if it is whole: after an error from gunzip the
+# database is as it was; take an older backup then. Files that a killed container left beside the database go too:
+# SQLite would apply them to the restored one.
 sudo sh -c 'cp -p data/budget.db data/restored.db &&
     gunzip -c db-backups/budget-YYYYMMDD-HHMMSS.sqlite.gz > data/restored.db &&
     rm -f data/budget.db-journal data/budget.db-wal data/budget.db-shm &&
     mv data/restored.db data/budget.db'
-
-# 3. Start the previous version
-sudo docker-compose up -d backend frontend
+sudo docker start budget-backend
+sudo docker restart budget-frontend
 ```
 
-Re-enable the task once a fixed version is published.
+## Trying the Go backend
+
+The same app also exists as a Go backend (image `backend-go`), which needs much less memory. It uses the same database,
+the same receipt files and the same `.env`, so you can switch back at any time.
+
+Only you can do these steps (they need your GitHub account and the NAS):
+
+1. **Make the image public.** After the change is merged and CI is green: GitHub → your profile → **Packages** →
+   `family-budget-dashboard/backend-go` → **Package settings** → **Change visibility** → **Public**.
+   *You see:* the package says **Public**. (If you keep it private, the NAS needs `sudo docker login ghcr.io`, see
+   [Setup](#setup).)
+2. **Take a note** of each account's balance in the app, and of the number of receipts waiting in the inbox.
+   *You see:* your note, to compare with in step 6.
+3. **Turn off the nightly task** (**Task Scheduler**, untick it) until you have edited the file.
+   *You see:* the task is unticked.
+4. **Edit `compose.yaml` on the NAS once.** Three changes in the `backend:` part, nothing else:
+   ```yaml
+       image: ghcr.io/frankandreas/family-budget-dashboard/backend-go:latest
+   ```
+   ```yaml
+       environment:
+         - GOMEMLIMIT=64MiB        # a new line beside the others
+   ```
+   ```yaml
+       healthcheck:
+         test: [ "CMD-SHELL", "family-budget healthcheck 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1" ]
+   ```
+   Keep the indentation of the file. If the backend or the frontend has a `build:` line, delete it.
+   *You see:* `sudo docker-compose config -q` in the app folder prints nothing.
+5. **Run `scripts/deploy-nas.sh`** on your computer (from an up-to-date `main`); it uploads the new update script and
+   runs it. *You see:* the diff of `nas-update.sh` to confirm, then `Database backup: …`, `Updating: backend …` and at
+   the end `Update complete, backend healthy`. If it says `Up to date`, the file on the NAS wasn't changed. If it says
+   `rolled back`, the old app runs again with your data; keep `logs/update.log` and stop here. Then tick the nightly
+   task again.
+6. **Check the app:**
+   - [ ] log in on a phone and on a computer; *you see:* the same balances as in your note
+   - [ ] book something, and split a booking; *you see:* both in the list
+   - [ ] import a bank file and a Migros file that are already imported; *you see:* the preview shows every line as known
+   - [ ] scan photos of a few real receipts and book one; *you see:* all articles with their prices
+   - [ ] open a PDF receipt and a mail attached to a booking; *you see:* both open (a mail is downloaded)
+   - [ ] upload a scanned PDF of several pages, and a short bill with text printed sideways along its edge; *you see:*
+     articles and prices still together
+   - [ ] forward one receipt mail from each person's mail program; *you see:* each in the inbox (a refused one bounces:
+     report it)
+   - [ ] memory: `sudo docker stats --no-stream budget-backend`; *you see:* far less than Python's (note the number)
+   - [ ] next morning: `logs/update.log` and `sudo docker logs budget-backend`; *you see:* `Up to date`, no errors
+
+### The way back
+
+Change the image line in `compose.yaml` back to `…/backend:latest` and run `scripts/deploy-nas.sh` (or the script on
+the NAS). The healthcheck line and `GOMEMLIMIT` can stay. Python goes on with everything entered with Go: going back
+by the image name **never restores a database**. *You see:* `Updating: backend` and `Update complete, backend healthy`.
+
+### Never
+
+- **Never switch with `docker-compose up` or in Container Manager.** Change the image name, then run the script. Only
+  the script backs up first, can go back, and keeps new receipts.
+- Never start the app by hand while `db-backups/` has a file starting with `UPDATE-` or `UNDO-`.
+- Never delete `data/attachments/`, `db-backups/undone-files-…` or `:previous` images during the trial.
 
 ### Deploying from your computer
 To install the latest version right away, or to roll out a new version of `nas-update.sh`, run from a
