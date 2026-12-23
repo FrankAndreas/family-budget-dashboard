@@ -32,11 +32,15 @@ Bookings come in by hand, or in bulk from bank and Migros exports through small 
   routes; the rules live in plain modules (`privacy.py` who sees what, `bookings.py`, `ownership.py`, `assets.py`, …),
   and no module imports a router (checked by `tests/test_architecture.py`).
 - **Frontend:** React 19, TypeScript, Vite, Tailwind 4.
-- **Deployment:** two Docker images (GitHub Container Registry), a nightly update script for the NAS.
+- **Deployment:** Docker images (GitHub Container Registry), a nightly update script for the NAS.
 
 ## Running it
 
 - **On a NAS or any Docker host:** [README_DOCKER.md](README_DOCKER.md).
+- **Two backends:** `backend/` (Python, image `backend`) and `backend-go/` (the same app in Go, image `backend-go`,
+  for a NAS with little memory). Both use the same database and receipt files, so the NAS can switch either way by
+  the image name: [Trying the Go backend](README_DOCKER.md#trying-the-go-backend). The Go one is on trial; until it
+  has replaced the Python one, neither gets new features or database changes.
 - **For development:**
 
   ```sh

@@ -1,11 +1,16 @@
 #!/bin/bash
 # Nightly auto-update for a Family Budget Docker deployment (e.g. on a Synology NAS).
 #
-# Pulls the app images (backend, frontend) and, only if a newer image was
-# published, backs up the SQLite database, recreates the app containers and waits
-# until the backend is healthy. Without a new image it only checks that the
-# backend is healthy. The compose/.env configuration is never
-# changed by this script.
+# Every run backs up the SQLite database when it changed since the last backup. Then it pulls the app images (backend,
+# frontend) and, only if a newer image was published or the compose file names another one, recreates the app containers
+# and waits until the backend is healthy and the frontend leads to it. If they don't get healthy, the previous images and
+# the database from just before are put back (rollback). That also works between the Python and the Go backend, in both
+# directions. An update that was cut off (a power cut) is finished or undone by the next run. Without a new image it only
+# checks that the app is healthy. The compose/.env configuration is never changed by this script.
+#
+# The receipt files (data/attachments/) are in no database backup. Before an older database is put back, those that are
+# newer than it are copied to db-backups/undone-files-<time>/: the app would delete them as files without a booking.
+# This script never deletes such a folder.
 #
 # Usage:   nas-update.sh [--force] [APP_DIR]
 #   APP_DIR  folder containing the compose file (compose.yaml, docker-compose.yml, ...)
@@ -13,8 +18,8 @@
 #   --force  recreate the app containers even if no new image was pulled
 #            (e.g. after editing the compose file)
 #
-# Exit codes: 0 = up to date or updated successfully, 1 = failure (including a
-#             backend that isn't healthy).
+# Exit codes: 0 = up to date or updated successfully, 1 = failure (including an
+#             app that isn't healthy, and an update that was rolled back).
 # See README_DOCKER.md ("Automatic Updates") for the Task Scheduler setup.
 
 set -uo pipefail
@@ -25,51 +30,133 @@ export PATH="$PATH:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 APP_SERVICES="backend frontend"
 BACKUP_KEEP=5        # always keep at least the newest 5 backups
 BACKUP_MIN_DAYS=7    # and every backup younger than 7 days
-HEALTH_TIMEOUT=300
+HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-300}
 
 FORCE=0
 APP_DIR=""
 for arg in "$@"; do
     case "$arg" in
         --force) FORCE=1 ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^$/{/^#/p;}' "$0"; exit 0 ;;
         *) APP_DIR="$arg" ;;
     esac
 done
 APP_DIR="${APP_DIR:-$(cd "$(dirname "$0")" && pwd)}"
 cd "$APP_DIR" || { echo "Cannot cd to $APP_DIR"; exit 1; }
+APP_DIR=$(pwd)    # the whole path, also when a relative one was given: the script changes into the receipt folder
 
 LOG_DIR="$APP_DIR/logs"
 BACKUP_DIR="$APP_DIR/db-backups"
+# Backups and logs are for root only: they hold the family's money, receipts and mail addresses
+umask 077
 mkdir -p "$LOG_DIR" "$BACKUP_DIR"
+chmod 700 "$LOG_DIR" "$BACKUP_DIR"
 LOG_FILE="$LOG_DIR/update.log"
 
-log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" | tee -a "$LOG_FILE"; }
+# Into the file first: whoever reads along may be gone (a lost connection), and the line must still be there
+log() {
+    local line
+    line="$(date '+%Y-%m-%d %H:%M:%S') $*"
+    printf '%s\n' "$line" >> "$LOG_FILE"
+    printf '%s\n' "$line" | cat 2>/dev/null
+}
 fail() { log "FAILED: $*"; exit 1; }
 
 # A backup in progress: not named like a finished one (budget-*.gz), so one that
 # was cut off is never kept or restored as a backup
 PARTIAL="$BACKUP_DIR/.partial"
+RECEIPTS_PARTIAL="$BACKUP_DIR/.undone-files.partial"    # the same for a copy of receipt files
 
-# Only one run at a time (mkdir is atomic; flock isn't available everywhere).
-# A run that was killed (e.g. by a shutdown) leaves its lock: it counts only while
-# the process that made it is still this script
-LOCK_DIR="$APP_DIR/.update.lock"
+# Only one run at a time. The lock is a link whose target is the process id: made in
+# one step, so it is never there without its content, not even after a power cut
+# (flock isn't available everywhere). It counts only while that process is still
+# this script (and not this very run, which may have got the same id after a restart)
+LOCK="$APP_DIR/.update.lock"
+is_this_script() { grep -qaF "$(basename "$0")" "/proc/$1/cmdline" 2>/dev/null; }
 lock_is_stale() {
     local pid
-    pid=$(cat "$LOCK_DIR/pid" 2>/dev/null)
-    [ -n "$pid" ] && ! grep -qaF "$(basename "$0")" "/proc/$pid/cmdline" 2>/dev/null
+    pid=$(readlink "$LOCK")
+    [ "$pid" = $$ ] || ! is_this_script "$pid"
 }
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    if lock_is_stale; then
+if [ ! -L "$LOCK" ] && [ -e "$LOCK" ]; then
+    # A folder: from an older version of this script, which may still be running
+    if is_this_script "$(cat "$LOCK/pid" 2>/dev/null)"; then
+        log "Another update is running (an older version of this script)"
+        exit 1
+    fi
+    rm -rf "$LOCK"
+fi
+if ! ln -sn $$ "$LOCK" 2>/dev/null; then
+    [ -L "$LOCK" ] || fail "cannot make the lock $LOCK"
+    if lock_is_stale && rm -f "$LOCK" && ln -sn $$ "$LOCK" 2>/dev/null; then
         log "Taking over the lock of an update that was cut off"
     else
-        log "Another update is running (remove $LOCK_DIR if it is stale)"
+        log "Another update is running (remove $LOCK if it is stale)"
         exit 1
     fi
 fi
-echo $$ > "$LOCK_DIR/pid"
-trap 'rm -f "$PARTIAL" "$LOCK_DIR/pid"; rmdir "$LOCK_DIR"' EXIT
+trap 'rm -rf "$PARTIAL" "$RECEIPTS_PARTIAL"; rm -f "$LOCK"' EXIT
+
+# An update that has begun leaves a file with what is needed to undo it. How far it has come is the file's name: the next
+# step is a rename, which needs no space on a full disk and is never half done. Removed when the app is healthy again.
+STOPPING="$BACKUP_DIR/UPDATE-STOPPING.txt"   # the old version is being stopped, nothing can have been changed
+STARTED="$BACKUP_DIR/UPDATE-STARTED.txt"     # the new version may have started and changed the database
+UNDOING="$BACKUP_DIR/UPDATE-UNDOING.txt"     # the new version is stopped; images and database are being put back
+UNDONE="$BACKUP_DIR/UPDATE-UNDONE.txt"       # images and database are the old ones again, only the start is left
+UNDO_FAILED="$BACKUP_DIR/UNDO-FAILED.txt"    # someone has to undo it by hand; until then nothing is started or updated
+# The receipt files there were when the old version was stopped, one name a line
+RECEIPTS_BEFORE="$BACKUP_DIR/UPDATE-RECEIPTS.txt"
+marker=""                    # the file of this update
+receipts=""                  # the receipt folder on this machine
+kept_files=""                # the folders its rollback copied receipt files to (keep_receipts)
+old_backend="" old_frontend=""    # the images to go back to (ids); empty: not changed by the update
+new_backend="" new_frontend=""    # the images it installs (ids)
+backup=""                    # the database backup of this update
+copies=""                    # what its rollback threw away: the database as the new version left it (keep_database)
+image_id() { docker image inspect -f '{{.Id}}' "$1" 2>/dev/null; }
+write_marker() {
+    printf '%s\n' "An update of Family Budget began on $(date '+%Y-%m-%d %H:%M:%S'). nas-update.sh reads this file and removes it at the end." \
+        "To undo the update by hand: README_DOCKER.md, \"Rolling back an update\"." \
+        "backup=$backup" "receipts=$receipts" "backend=$old_backend" "frontend=$old_frontend" \
+        "new_backend=$(image_id "$backend_image")" "new_frontend=$(image_id "$frontend_image")" > "$BACKUP_DIR/.marker" \
+        && mv -f "$BACKUP_DIR/.marker" "$STOPPING" && sync && marker=$STOPPING
+}
+# All that were made since the update began: a rollback that was cut off leaves one, and the next run makes another
+# shellcheck disable=SC2005,SC2046  # on one line
+find_copies() {
+    copies=$(echo $(find "$BACKUP_DIR" -maxdepth 1 -name 'undone-*.gz' -newer "$marker" | sort))
+    kept_files=$(echo $(find "$BACKUP_DIR" -maxdepth 1 -type d -name 'undone-files-*' -newer "$marker" | sort))
+}
+# The same for a message
+about_copies() {
+    [ -z "$copies" ] || echo "The database as it was before the rollback, with everything entered since the update began: $copies$(
+        [ "${copies% *}" = "$copies" ] || echo " (the newest is ${copies##* }; the others are from earlier tries)")"
+    [ -z "$kept_files" ] || echo "Copies of the receipt files that are newer than the backup: $kept_files"
+}
+read_marker() {
+    marker=$1
+    backup=$(sed -n 's/^backup=//p' "$marker")
+    receipts=$(sed -n 's/^receipts=//p' "$marker")
+    old_backend=$(sed -n 's/^backend=//p' "$marker")
+    old_frontend=$(sed -n 's/^frontend=//p' "$marker")
+    new_backend=$(sed -n 's/^new_backend=//p' "$marker")
+    new_frontend=$(sed -n 's/^new_frontend=//p' "$marker")
+    find_copies
+}
+update_is_over() {
+    [ -n "$marker" ] || return 0
+    rm -f "$marker" "$RECEIPTS_BEFORE" 2>>"$LOG_FILE" && sync && return 0
+    log "FAILED: $marker can't be removed: delete it by hand, or the next run thinks that the update was cut off (reason in $LOG_FILE)"
+    return 1
+}
+next_step() { mv -f "$marker" "$1" && sync && marker=$1; }
+by_hand() {
+    echo "The backup from just before the update: $backup. ${copies:+$(about_copies). }The images from before:${old_backend:+ backend $old_backend}${old_frontend:+ frontend $old_frontend}. Put them back by hand, then delete $UNDO_FAILED (README_DOCKER.md, \"Rolling back an update\")"
+}
+if [ -e "$UNDO_FAILED" ]; then
+    read_marker "$UNDO_FAILED"
+    fail "an earlier update couldn't be undone, so nothing is updated. $(by_hand)"
+fi
 
 compose_file=""
 for f in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
@@ -102,63 +189,127 @@ if [ -z "${COMPOSE_PROJECT_NAME:-}" ]; then
 fi
 compose() { "${COMPOSE[@]}" "$@"; }
 
-# Container of a service, running or stopped (running_container_of: running only)
-container_of() { compose ps -a -q "$1" 2>/dev/null | head -n1; }
-running_container_of() { compose ps -q "$1" 2>/dev/null | head -n1; }
-
-# Wait up to $HEALTH_TIMEOUT seconds for the backend's Docker healthcheck;
-# leaves the last status in $status
-wait_healthy() {
-    local deadline=$(( $(date +%s) + HEALTH_TIMEOUT ))
-    status=""
-    while [ "$(date +%s)" -lt "$deadline" ]; do
-        status=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$(container_of backend)" 2>/dev/null)
-        [ "$status" = "healthy" ] && return 0
-        sleep 10
+# Container of a service, running or stopped; not a one-off container ("compose
+# run") that a backup cut off has left behind
+container_of() {
+    local ids id
+    ids=$(compose ps -a -q "$1" 2>/dev/null) || return 1
+    for id in $ids; do
+        [ "$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.oneoff" }}' "$id" 2>/dev/null)" = True ] && continue
+        echo "$id"
+        return 0
     done
+    return 0
+}
+
+# The image the compose file names for a service, with the values of .env filled
+# in. Read from "compose config", which both composes print with two spaces per
+# level (only the newer one could print the images alone)
+wanted_image() {
+    compose config 2>>"$LOG_FILE" | awk -v service="  $1:" -v quote="'" '
+        /^[^ ]/ { in_services = ($0 == "services:") }
+        /^  [^ ]/ { in_service = (in_services && $0 == service) }
+        in_service && /^    image: / { gsub("[\"" quote "]", "", $2); print $2 }'
+}
+
+# The name under which the image before an update is kept: <image>:previous
+previous_name() {
+    case "${1##*/}" in
+        *:*) echo "${1%:*}:previous" ;;
+        *) echo "$1:previous" ;;
+    esac
+}
+
+# Runs "sh -c <arguments>" in the running backend. If it is stopped or keeps
+# restarting (a container between two starts takes no commands), in a one-off
+# container on the same data, of the image from before if an update is being
+# undone: that one works. Without any backend container, in a one-off container
+# of the image the compose file names.
+backend_sh() {
+    if [ -z "$backend_cid" ]; then
+        compose run --rm --no-deps -T --entrypoint sh backend -c "$@"
+        return
+    fi
+    if [ "$(docker inspect -f '{{.State.Status}}' "$backend_cid")" = running ]; then
+        # A backend that keeps crashing can look running and be restarting a moment later: then Docker refuses the
+        # command before it starts (nothing was written yet), and the one-off container below does it instead
+        local refusal status=0
+        refusal=$(mktemp)
+        docker exec "$backend_cid" sh -c "$@" 2>"$refusal" || status=$?
+        if [ "$status" -eq 0 ] || ! grep -qE "^Error response from daemon: .*(is restarting|is not running)" "$refusal"; then
+            cat "$refusal" >&2
+            rm -f "$refusal"
+            return "$status"
+        fi
+        rm -f "$refusal"
+    fi
+    # Not "compose run": the compose file may name another image by now, perhaps a broken one
+    docker run --rm --network none --volumes-from "$backend_cid" -e "DATABASE_URL=$database_url" \
+        --user "$(docker inspect -f '{{.Config.User}}' "$backend_cid")" --entrypoint sh \
+        "${old_backend:-$(docker inspect -f '{{.Image}}' "$backend_cid")}" -c "$@"
+}
+
+# True if the backend itself says that it is healthy, asked in its container
+backend_answers() {
+    # shellcheck disable=SC2016  # $0 (the Python code) is expanded by the container's sh
+    docker exec "$(container_of backend)" sh -c \
+        'if command -v family-budget >/dev/null 2>&1; then exec family-budget healthcheck; else exec python3 -c "$0"; fi' \
+        'import urllib.request; urllib.request.urlopen("http://localhost:8000/health", timeout=5)' >/dev/null 2>&1
+}
+
+# True if the app's API answers through the frontend, its only way in: asked in the frontend's container, so it doesn't
+# matter where its port is published. The categories are open without a login, so an answer means that nginx, the backend
+# and its database work together. A 4xx counts too (the backend said it; the frontend's own failures are 502, 503 and
+# 504, and a connection that is refused)
+frontend_answers() {
+    local reply
+    reply=$(docker exec "$(container_of frontend)" wget -q -T 5 -O /dev/null http://127.0.0.1:8080/api/v1/categories 2>&1) && return 0
+    case "$reply" in *"HTTP/1."?" 4"[0-9][0-9]*) return 0 ;; esac
     return 1
 }
 
-# True if the service's container is missing or runs an older image than the local tag
+# Wait up to $HEALTH_TIMEOUT seconds until the backend is healthy (Docker's healthcheck) and the frontend leads to it;
+# leaves what is wrong in $status
+wait_healthy() {
+    local deadline=$(( $(date +%s) + HEALTH_TIMEOUT )) late docker_says
+    while true; do
+        late=""
+        [ "$(date +%s)" -lt "$deadline" ] || late=yes
+        docker_says=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$(container_of backend)" 2>/dev/null)
+        status="backend: ${docker_says:-missing}"
+        # An older compose file asks with Python, which the Go image doesn't have, and the current one asks with "family-budget",
+        # which the former Python image doesn't have: Docker then calls a backend unhealthy that isn't. So the backend
+        # is asked, too
+        if [ "$docker_says" = healthy ] || { { [ "$docker_says" != starting ] || [ -n "$late" ]; } && backend_answers; }; then
+            if frontend_answers; then
+                [ "$docker_says" = healthy ] || log "The backend answers that it is healthy, but Docker says \"$docker_says\": the healthcheck in $compose_file doesn't fit it (README_DOCKER.md, \"Trying the Go backend\")"
+                return 0
+            fi
+            status="backend: healthy, but the frontend doesn't lead to it"
+        fi
+        [ -z "$late" ] || return 1
+        sleep 5
+    done
+}
+save_logs() { compose logs --tail 50 $APP_SERVICES >>"$LOG_FILE" 2>&1; }
+
+# True if the service's container is missing or doesn't run the image that the
+# compose file names ($2), as it was pulled last
 needs_update() {
-    local service=$1 cid image running latest
-    cid=$(container_of "$service")
+    local cid running wanted
+    cid=$(container_of "$1")
     [ -z "$cid" ] && return 0
-    image=$(docker inspect -f '{{.Config.Image}}' "$cid") || return 0
     running=$(docker inspect -f '{{.Image}}' "$cid")
-    latest=$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null) || return 0
-    [ "$running" != "$latest" ]
+    wanted=$(image_id "$2") || return 0
+    [ "$running" != "$wanted" ]
 }
 
-log "Checking for updates in $APP_DIR (project: ${COMPOSE_PROJECT_NAME:-default})"
-compose pull --quiet $APP_SERVICES >>"$LOG_FILE" 2>&1 || fail "docker pull failed (network or registry login?)"
-
-changed=""
-for service in $APP_SERVICES; do
-    needs_update "$service" && changed="$changed $service"
-done
-
-if [ -z "$changed" ] && [ "$FORCE" -eq 0 ]; then
-    # Nothing to install, but report a broken app (e.g. a backend crash-looping
-    # after a change to .env) instead of calling it up to date
-    if ! wait_healthy; then
-        compose logs --tail 50 backend >>"$LOG_FILE" 2>&1
-        fail "up to date, but the backend is not healthy (status: ${status:-unknown}); last logs in $LOG_FILE"
-    fi
-    log "Up to date"
-    exit 0
-fi
-log "Updating:${changed:- (forced)}"
-
-# Back up the database first: a new version may change it when it starts.
-# Stored receipts (data/attachments/) are not in this backup; the NAS backup of data/ must cover them.
-# Writes the backup to stdout, using SQLite's online-backup API (a consistent
-# copy even while the backend is writing), through the running backend or a
-# one-off backend container if it is stopped
+# Writes a backup to stdout: a consistent copy, also while the backend is writing. The backend has a command for it
+# ("family-budget backup"); in an installation that still runs the former Python backend, or went back to it (README_DOCKER.md,
+# "Trying the Go backend"), its Python makes the copy. The container's sh looks which of the two it has.
 backup_sqlite() {
-    local runner=(exec -T backend)
-    [ -z "$(running_container_of backend)" ] && runner=(run --rm --no-deps -T backend)
-    compose "${runner[@]}" python -c '
+    # shellcheck disable=SC2016  # $0 (the Python code) is expanded by the container's sh
+    backend_sh 'if command -v family-budget >/dev/null 2>&1; then exec family-budget backup -; else exec python3 -c "$0"; fi' '
 import os, sqlite3, sys, tempfile
 path = os.environ["DATABASE_URL"].split("sqlite:///", 1)[1]
 tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
@@ -166,32 +317,523 @@ tmp.close()
 src = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
 dst = sqlite3.connect(tmp.name)
 src.backup(dst)
+found = dst.execute("PRAGMA quick_check(1)").fetchone()[0]
 dst.close()
 src.close()
+if found != "ok":
+    sys.exit("The database is damaged: " + found)
 with open(tmp.name, "rb") as f:
     sys.stdout.buffer.write(f.read())
 os.unlink(tmp.name)
 '
 }
 
-backend_cid=$(container_of backend)
-database_url=""
-[ -n "$backend_cid" ] && database_url=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$backend_cid" \
-    | sed -n 's/^DATABASE_URL=//p' | head -n1)
-stamp=$(date '+%Y%m%d-%H%M%S')
-# Removed first: the rest of a run that was killed may still be writing to it
-rm -f "$PARTIAL"
+# True if the file is a whole backup of a Family Budget database. Says on stderr what is wrong
+backup_is_good() {
+    local file=$1 head page pages
+    gzip -t "$file" || { echo "The backup is not a whole gzip file" >&2; return 1; }
+    [ "$(gzip -dc "$file" | head -c 15)" = "SQLite format 3" ] \
+        || { echo "The backup is not a SQLite database" >&2; return 1; }
+    # A copy that was cut off without an error is shorter than it says itself: SQLite keeps the page size in the
+    # bytes 16 and 17 (1 means 65536) and the number of pages in 28 to 31
+    # shellcheck disable=SC2207  # numbers, split on purpose
+    head=($(gzip -dc "$file" | head -c 32 | od -An -v -tu1))
+    page=$(( head[16] * 256 + head[17] ))
+    [ "$page" -ne 1 ] || page=65536
+    pages=$(( ((head[28] * 256 + head[29]) * 256 + head[30]) * 256 + head[31] ))
+    [ "$(gzip -dc "$file" | wc -c)" -eq $(( page * pages )) ] \
+        || { echo "The backup is incomplete: not the $pages pages of $page bytes it should have" >&2; return 1; }
+    # The backup commands make a valid copy of an empty database, too
+    [ "$(gzip -dc "$file" | grep -aFc 'alembic_version')" -gt 0 ] \
+        || { echo "The backup has no Family Budget tables: the database is empty" >&2; return 1; }
+}
+
+# The image to run a command of the app in, apart from the running containers: the one from before if an update is being
+# undone, else the backend container's, else the one the compose file names
+app_image() {
+    if [ -n "$old_backend" ]; then
+        echo "$old_backend"
+    elif [ -n "$backend_cid" ]; then
+        docker inspect -f '{{.Image}}' "$backend_cid"
+    else
+        echo "$backend_image"
+    fi
+}
+
+# True if the whole copy is sound and this app's, read by the app's own code in a container of its own, with nothing of
+# the family's in it: the Go image restores it into an empty database (which checks it), the Python one asks SQLite
+database_is_sound() {
+    local image
+    image=$(app_image) || return 1
+    # shellcheck disable=SC2016  # $0 (the Python code) is expanded by the container's sh
+    gzip -dc "$1" | docker run --rm -i --network none --entrypoint sh "$image" -c \
+        'if command -v family-budget >/dev/null 2>&1; then DATABASE_URL=sqlite:////tmp/check.db exec family-budget restore -; else exec python3 -c "$0"; fi' '
+import sqlite3, sys, tempfile
+tmp = tempfile.NamedTemporaryFile(suffix=".db")
+tmp.write(sys.stdin.buffer.read())
+tmp.flush()
+db = sqlite3.connect(tmp.name)
+found = db.execute("PRAGMA quick_check(1)").fetchone()[0]
+if found != "ok":
+    sys.exit("The copy is damaged: " + found)
+names = ("alembic_version", "users", "accounts", "categories", "transactions")
+if db.execute("SELECT count(*) FROM sqlite_master WHERE type = ? AND name IN (?, ?, ?, ?, ?)", ("table",) + names).fetchone()[0] != 5:
+    sys.exit("Not a Family Budget database")
+'
+}
+
+# Makes a checked backup in the file $1, which is either the whole backup or left as it was
+make_backup() {
+    # Removed first: the rest of a run that was killed may still be writing to it
+    rm -f "$PARTIAL"
+    { backup_sqlite | gzip > "$PARTIAL" && backup_is_good "$PARTIAL" && database_is_sound "$PARTIAL" && mv "$PARTIAL" "$1"; } 2>>"$LOG_FILE"
+}
+
+# Puts a backup back into the database's own file, which so keeps its owner, through a one-off container of the image
+# the compose file's name stands for now; the backend must be stopped. Both ways check the backup as a whole first, and
+# a database too damaged to be written to is kept as a copy beside it (budget.db.damaged-<time>) and replaced.
+restore_sqlite() {
+    backup_is_good "$1" || return 1
+    # shellcheck disable=SC2016  # $0 (the Python code) is expanded by the container's sh
+    gzip -dc "$1" | compose run --rm --no-deps -T --entrypoint sh backend -c \
+        'if command -v family-budget >/dev/null 2>&1; then exec family-budget restore -; else exec python3 -c "$0"; fi' '
+import os, shutil, sqlite3, sys, tempfile, time
+path = os.environ["DATABASE_URL"].split("sqlite:///", 1)[1]
+tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+tmp.write(sys.stdin.buffer.read())
+tmp.close()
+src = sqlite3.connect(tmp.name)
+found = src.execute("PRAGMA quick_check(1)").fetchone()[0]
+if found != "ok":
+    sys.exit("The backup is damaged: " + found)
+try:
+    tables = src.execute("SELECT count(*) FROM sqlite_master WHERE type = ? AND name IN (?, ?, ?, ?, ?)", ("table", "alembic_version", "users", "accounts", "categories", "transactions")).fetchone()[0]
+except sqlite3.DatabaseError:
+    tables = 0
+if tables != 5:
+    sys.exit("The backup is not a Family Budget database")
+def copy():
+    dst = sqlite3.connect(path)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+try:
+    copy()
+except sqlite3.DatabaseError as error:
+    if (getattr(error, "sqlite_errorcode", None) or 0) & 0xFF not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+        raise
+    kept = path + ".damaged-" + time.strftime("%Y%m%d-%H%M%S")
+    shutil.copy2(path, kept)
+    print("The database is damaged and gets replaced; a copy is kept:", kept)
+    for suffix in ("-journal", "-wal", "-shm"):
+        if os.path.exists(path + suffix):
+            os.unlink(path + suffix)
+    os.truncate(path, 0)
+    copy()
+src.close()
+os.unlink(tmp.name)
+'
+}
+
+# --- the receipt files -------------------------------------------------------------------------------------------------
+
+# The receipt folder on this machine: where the backend has it (ATTACHMENTS_DIR, else "attachments" beside the
+# database), led back through the container's volumes. Fails if it is in none of them
+receipts_folder() {
+    local env dir workdir
+    env=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$backend_cid") || return 1
+    dir=$(printf '%s\n' "$env" | sed -n 's/^ATTACHMENTS_DIR=//p' | head -n1)
+    if [ -z "$dir" ]; then
+        dir=${database_url#sqlite:///}
+        case "$dir" in
+            */*) dir="${dir%/*}/attachments" ;;
+            *) dir=attachments ;;
+        esac
+    fi
+    workdir=$(docker inspect -f '{{.Config.WorkingDir}}' "$backend_cid") || return 1
+    case "$dir" in /*) ;; *) dir="$workdir/$dir" ;; esac
+    # "/app/./data//attachments/" -> "/app/data/attachments"
+    dir=$(printf '%s\n' "$dir" | sed -e ':a' -e 's#/\./#/#' -e 'ta' -e 's#//*#/#g' -e 's#/$##')
+    docker inspect -f '{{range .Mounts}}{{println .Destination}}{{println .Source}}{{end}}' "$backend_cid" \
+        | awk -v dir="$dir" '
+            NR % 2 { to = $0; next }
+            to != "" && (dir == to || index(dir, to "/") == 1) && length(to) > best { best = length(to); path = $0 substr(dir, length(to) + 1) }
+            END { if (path == "") exit 1; print path }'
+}
+
+# The receipt files, or with arguments those that "find" picks, as names from inside the folder (the waiting mails and
+# photos in inbox/ are among them; @eaDir is Synology's own). A folder that isn't there yet holds none, but the folder
+# it belongs in must be there
+list_receipts() {
+    if [ -z "$receipts" ] || [ ! -d "${receipts%/*}" ]; then
+        echo "The receipt folder can't be reached: ${receipts:-unknown}" >&2
+        return 1
+    fi
+    [ -e "$receipts" ] || return 0
+    (cd "$receipts" && find . -name @eaDir -prune -o -type f "$@" -print)
+}
+
+# Before the older database is put back: the receipt files newer than the backup are copied to db-backups and compared.
+# The older database doesn't know them, so the app would delete them as files without a booking, at its next start. A file
+# is newer if it was written after the backup, or wasn't there when the old version was stopped (a clock that went
+# back). Time and owner are kept as far as this machine allows. The folder has its name only when the copy is whole and
+# on the disk
+keep_receipts() {
+    local all newer files name copy folder base number=1 count=0
+    all=$(list_receipts) || return 1
+    newer=$(list_receipts -newer "$backup") || return 1
+    if [ -e "$RECEIPTS_BEFORE" ]; then
+        files=$(printf '%s\n' "$all" | awk -v before="$RECEIPTS_BEFORE" '
+            BEGIN { while ((got = (getline line < before)) > 0) there[line] = 1; if (got < 0) exit 1 }
+            !($0 in there)') || return 1
+        files=$(printf '%s\n%s\n' "$files" "$newer" | sed '/^$/d' | sort -u) || return 1
+    else
+        files=$(printf '%s\n' "$all" | sed '/^$/d')    # no list: everything, to be safe
+    fi
+    if [ -z "$files" ]; then
+        log "No receipt files are newer than the backup"
+        return 0
+    fi
+    rm -rf "$RECEIPTS_PARTIAL"
+    while IFS= read -r name; do
+        copy="$RECEIPTS_PARTIAL/${name#./}"
+        # Plain "cp" where the machine refuses to carry over time, owner or rights
+        if ! { mkdir -p "${copy%/*}" && { cp -p "$receipts/$name" "$copy" || cp "$receipts/$name" "$copy"; } \
+            && cmp -s "$receipts/$name" "$copy"; }; then
+            echo "Cannot copy $receipts/${name#./} whole to $BACKUP_DIR" >&2
+            rm -rf "$RECEIPTS_PARTIAL"
+            return 1
+        fi
+        count=$((count + 1))
+    done <<<"$files" || return 1
+    if [ "$(find "$RECEIPTS_PARTIAL" -type f | wc -l)" -ne "$count" ]; then
+        echo "The copy of the receipt files doesn't have all $count of them" >&2
+        rm -rf "$RECEIPTS_PARTIAL"
+        return 1
+    fi
+    base="$BACKUP_DIR/undone-files-$(date '+%Y%m%d-%H%M%S')"
+    folder=$base
+    while [ -e "$folder" ]; do
+        number=$((number + 1))
+        folder="$base-$number"
+    done
+    sync && mv "$RECEIPTS_PARTIAL" "$folder" && sync || return 1
+    log "Kept the receipt files that are newer than the backup: $count in $folder. Nothing deletes that folder"
+    find_copies
+}
+
+# --- starting, undoing, finishing --------------------------------------------------------------------------------------
+
+is_running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]; }
+
+find_containers() {
+    backend_cid=$(container_of backend) || fail "cannot look up the containers, not updating"
+    frontend_cid=$(container_of frontend) || fail "cannot look up the containers, not updating"
+    database_url=""
+    [ -z "$backend_cid" ] || database_url=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$backend_cid" \
+        | sed -n 's/^DATABASE_URL=//p' | head -n1)
+}
+
+# Starts the containers as they are, without the compose file, which may name other images by now. The frontend's nginx
+# looks up the backend's address only when it starts
+start_app() {
+    docker start "$backend_cid" >>"$LOG_FILE" 2>&1
+    docker restart "$frontend_cid" >>"$LOG_FILE" 2>&1
+    return 0    # whether it helped is for wait_healthy to say
+}
+
+# True if it was stopped, e.g. by a power cut while its containers were being replaced
+start_if_stopped() {
+    is_running "$backend_cid" && is_running "$frontend_cid" && return 1
+    start_app
+}
+
+# Ends a run that has changed nothing. The app must be there all the same, also if it was down before (a power cut)
+not_updating() {
+    local note="the app runs as before"
+    if [ -n "$backend_cid" ] && [ -n "$frontend_cid" ]; then
+        if start_if_stopped; then
+            note="the app was stopped and is started again"
+        fi
+        wait_healthy || note="THE APP ISN'T HEALTHY ($status)"
+    else
+        note="the app isn't installed completely"
+    fi
+    marker=$STOPPING
+    update_is_over
+    fail "$1, not updating; $note (reasons in $LOG_FILE)"
+}
+
+# The update can't be undone. The backend stays stopped: an older version on a database that a newer one may have
+# changed could do more harm, and what is in it now may still be needed
+give_up() {
+    local state="The database may not be as it was before the update, and the backend is stopped"
+    if [ -z "$old_backend" ]; then
+        state="The frontend is not the one from before"
+    else
+        compose stop backend >>"$LOG_FILE" 2>&1
+        ! is_running "$(container_of backend)" || state="THE NEW BACKEND STILL RUNS and may change the database: stop it"
+    fi
+    next_step "$UNDO_FAILED"
+    rm -f "$RECEIPTS_BEFORE"    # nothing is undone by the script from here on
+    fail "$1. THE ROLLBACK FAILED TOO. $state. $(by_hand). Reasons in $LOG_FILE"
+}
+
+# The undo stops before the database is changed, because what the new version left can't be kept. The marker stays, so the
+# next run does the whole undo again
+stop_undo() {
+    local state="the backend is stopped"
+    ! is_running "$(container_of backend)" || state="THE NEW BACKEND STILL RUNS"
+    fail "$1. THE UNDO STOPPED: $2 (reason in $LOG_FILE). The database is not changed and no receipt file is lost, but $state. Free disk space or remove the cause, then run nas-update.sh again: it finishes the undo. Don't start the app by hand (README_DOCKER.md, \"Rolling back an update\")"
+}
+
+# Keeps the database as the new version left it, before the backup replaces it: the family may have used it. A
+# database no backup can be made of (damaged, or a transaction was cut off) is copied as it is, with the files that belong
+# to it; the sizes tell whether the copies are whole. The copy is on the disk when this returns: what comes next overwrites
+# the database
+keep_database() {
+    local stamp base number=1 suffix size file
+    stamp="$BACKUP_DIR/undone-$(date '+%Y%m%d-%H%M%S')"
+    base=$stamp
+    # Never over an earlier copy
+    while [ -e "$base.sqlite.gz" ] || [ -e "$base.raw.gz" ]; do
+        number=$((number + 1))
+        base="$stamp-$number"
+    done
+    if make_backup "$base.sqlite.gz"; then
+        sync || return 1
+        find_copies
+        return 0
+    fi
+    # The database itself comes last: where its copy is, the files that belong to it are there, too
+    for suffix in -wal -journal ""; do
+        file="$base.raw$suffix.gz"
+        # shellcheck disable=SC2016  # expanded by the container's sh
+        size=$(backend_sh 'f="${DATABASE_URL#sqlite:///}$0"; if [ -e "$f" ]; then wc -c < "$f"; else echo none; fi' "$suffix" 2>>"$LOG_FILE")
+        [ "$size" != none ] || [ -z "$suffix" ] || continue
+        # shellcheck disable=SC2016
+        if ! rm -f "$PARTIAL" || ! backend_sh 'cat "${DATABASE_URL#sqlite:///}$0"' "$suffix" 2>>"$LOG_FILE" | gzip > "$PARTIAL" \
+            || [ -z "$size" ] || [ "$(gzip -dc "$PARTIAL" | wc -c)" -ne "$size" ] || ! mv "$PARTIAL" "$file"; then
+            rm -f "$base".raw*
+            return 1
+        fi
+    done
+    sync || return 1
+    find_copies
+}
+
+# The last step of a rollback: the old version starts. It fails in any case, so that the Task Scheduler's mail tells
+start_old_version() {
+    status="docker compose can't start it"
+    if compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 && compose restart frontend >>"$LOG_FILE" 2>&1 && wait_healthy; then
+        update_is_over
+        fail "$1; rolled back to the previous version, which is healthy (see $LOG_FILE)${copies:+. $(about_copies)}"
+    fi
+    save_logs
+    fail "$1; rolled back to the previous version, but the app isn't healthy with it either ($status); last logs in $LOG_FILE, database backup: $backup${copies:+. $(about_copies)}"
+}
+
+# A broken update is undone at once, so the family isn't left with a broken app until someone rolls back by hand. The
+# previous images come back, and the database from just before the update (the new version may have changed it). Before
+# that, what the new version left is kept: its database and the receipt files that came since
+roll_back() {
+    if [ -z "$marker" ]; then
+        [ -n "$changed" ] || fail "$1; the images are the same as before, so look at $compose_file and .env (last logs in $LOG_FILE)"
+        fail "$1; no previous version to go back to${backup:+ (database backup: $backup)}"
+    fi
+    log "$1: rolling back"
+    if [ -n "$old_backend" ]; then
+        # Nothing may write to the database while it is put back
+        compose stop backend >>"$LOG_FILE" 2>&1
+        backend_cid=$(container_of backend) || give_up "$1; the new backend can't be looked up"
+        ! is_running "$backend_cid" || give_up "$1; the new backend can't be stopped"
+    fi
+    # From here on it must be undone to the end, whatever runs
+    [ "$marker" = "$UNDOING" ] || next_step "$UNDOING" || give_up "$1; $marker can't be renamed"
+    if [ -n "$old_backend" ]; then
+        keep_database || stop_undo "$1" "the database as the new version left it can't be copied"
+        keep_receipts 2>>"$LOG_FILE" || stop_undo "$1" "the receipt files of $receipts that are newer than the backup can't be copied"
+    fi
+    if [ -n "$old_backend" ]; then
+        docker tag "$old_backend" "$backend_image" 2>>"$LOG_FILE" || give_up "$1; the old image can't be put back as $backend_image"
+        log "$backend_image is the previous image again"
+    fi
+    if [ -n "$old_frontend" ]; then
+        docker tag "$old_frontend" "$frontend_image" 2>>"$LOG_FILE" || give_up "$1; the old image can't be put back as $frontend_image"
+        log "$frontend_image is the previous image again"
+    fi
+    if [ -n "$old_backend" ]; then
+        restore_sqlite "$backup" >>"$LOG_FILE" 2>&1 || give_up "$1; the database can't be restored"
+        log "Database restored from $backup"
+    fi
+    # From here on the family may write to the old database again: it must not be restored a second time
+    next_step "$UNDONE" || give_up "$1; $marker can't be renamed"
+    start_old_version "$1"
+}
+
+# Starts the new version of an update that was cut off: by the compose file if its names still stand for that version (the
+# update may not have come that far), else the containers as they are
+start_new_version() {
+    if [ "$(image_id "$backend_image")" = "$new_backend" ] && [ "$(image_id "$frontend_image")" = "$new_frontend" ]; then
+        compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 && compose restart frontend >>"$LOG_FILE" 2>&1
+    else
+        start_app
+    fi
+}
+
+# Finishes an update that was cut off (a power cut, a kill). Before any pull: the images' names must still be those of that
+# update, and a newer version must not take a database that a broken one may have changed
+finish_cut_off_update() {
+    local image healthy="" cid why="An update was cut off, and the new version isn't healthy"
+    if [ -e "$STOPPING" ]; then
+        read_marker "$STOPPING"
+        log "An update was cut off before the new version started, so nothing was changed: starting the app again"
+        start_app
+        update_is_over
+        return
+    fi
+    if [ -e "$UNDONE" ]; then
+        read_marker "$UNDONE"
+        log "An update was undone, but the run was cut off or the app not healthy: starting the previous version"
+        # If that doesn't help, only a newer version can, so the next run may install one: nothing is left to undo
+        (start_old_version "An update was cut off while it was being undone")
+        update_is_over
+        exit 1
+    fi
+    if [ -e "$UNDOING" ]; then
+        # Whatever runs now, also if someone started it by hand: its database may not be put back yet
+        read_marker "$UNDOING"
+        why="An update was cut off while it was being undone"
+    else
+        read_marker "$STARTED"
+        log "An update was cut off while the new version was being started: starting it and waiting for it"
+        if start_new_version && wait_healthy; then healthy=yes; fi
+        find_containers    # they may have been made just now
+        if [ -n "$healthy" ]; then
+            cid=$backend_cid
+            [ -n "$old_backend" ] || cid=$frontend_cid    # the update was only for the frontend
+            if [ "$(docker inspect -f '{{.Image}}' "$cid")" = "${old_backend:-$old_frontend}" ]; then
+                log "The update was cut off, and the version from before runs and is healthy: nothing to undo"
+            else
+                log "The update was cut off, but the new version is healthy: the update had succeeded, and nothing is undone"
+            fi
+            update_is_over
+            return
+        fi
+        save_logs
+    fi
+    for image in $old_backend $old_frontend; do
+        image_id "$image" >/dev/null || give_up "$why; the image from before is gone"
+    done
+    if [ -n "$old_backend" ]; then
+        backup_is_good "$backup" 2>>"$LOG_FILE" || give_up "$why; its backup is gone or damaged"
+    fi
+    roll_back "$why"
+}
+
+# Installs what $changed names
+install_update() {
+    if [ -n "$old_backend$old_frontend" ] && { [ -z "$backend_changes" ] || [ -n "$old_backend" ]; }; then
+        write_marker || not_updating "cannot write to $BACKUP_DIR (disk full?)"
+    fi
+    if [ -n "$old_backend" ]; then
+        # The backup so far was made while the old backend ran. What was written since then would be lost by a rollback,
+        # so the backend is stopped first and the backup made once more, from the old image
+        log "Stopping the backend; don't switch anything off now (up to $(( HEALTH_TIMEOUT / 30 + 1 )) minutes)"
+        docker stop "$backend_cid" >>"$LOG_FILE" 2>&1 || not_updating "the backend can't be stopped"
+        make_backup "$backup" || not_updating "database backup failed"
+        list_receipts > "$RECEIPTS_BEFORE" 2>>"$LOG_FILE" || not_updating "the receipt files in $receipts can't be listed"
+    fi
+    if [ -n "$marker" ]; then
+        next_step "$STARTED" || not_updating "$marker can't be renamed"
+    fi
+    compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 || roll_back "docker compose up failed"
+    # nginx resolves the backend's address once at startup; a recreated backend may have a new one
+    # (also without a new image: after an edit of the compose file)
+    if [ "$(container_of backend)" != "$backend_cid" ]; then
+        compose restart frontend >>"$LOG_FILE" 2>&1 || roll_back "restarting frontend failed"
+    fi
+    if ! wait_healthy; then
+        save_logs
+        roll_back "app not healthy after ${HEALTH_TIMEOUT}s ($status)"
+    fi
+    update_is_over
+}
+
+# Runs one of the two functions above so that Ctrl-C, a closed terminal or a "stop" can't end it half way, with the app
+# down: in a process group of its own ("set -m"), as Ctrl-C goes to a terminal's whole group, with it to every docker
+# command, and those don't ignore it
+protected() {
+    trap '' HUP INT TERM
+    set -m
+    { ln -sfn "$BASHPID" "$LOCK"; "$@"; } </dev/null &
+    set +m
+    wait $! || exit 1
+    ln -sfn $$ "$LOCK"
+    trap - HUP INT TERM
+}
+
+# The end of a run in which all went well
+finished() {
+    log "$1"
+    exit 0
+}
+
+# --- the run -----------------------------------------------------------------------------------------------------------
+
+log "Checking for updates in $APP_DIR (project: ${COMPOSE_PROJECT_NAME:-default})"
+compose config >/dev/null 2>>"$LOG_FILE" || fail "there is a mistake in $APP_DIR/$compose_file or .env, not updating (reason in $LOG_FILE, or run: ${COMPOSE[*]} config)"
+backend_image=$(wanted_image backend)
+frontend_image=$(wanted_image frontend)
+if [ -z "$backend_image" ] || [ -z "$frontend_image" ]; then
+    fail "$APP_DIR/$compose_file names no image for the backend or the frontend, not updating"
+fi
+find_containers
+if [ -e "$STOPPING" ] || [ -e "$STARTED" ] || [ -e "$UNDOING" ] || [ -e "$UNDONE" ]; then
+    protected finish_cut_off_update
+    find_containers
+fi
+
+compose pull --quiet $APP_SERVICES >>"$LOG_FILE" 2>&1 || not_updating "docker pull failed (network or registry login?)"
+# A pull can end well without an image, e.g. one that isn't public and has a "build:" line: then nothing is stopped
+for image in "$backend_image" "$frontend_image"; do
+    image_id "$image" >/dev/null || not_updating "$image isn't there after the pull (the image's name in $compose_file, or a package that isn't public)"
+done
+changed=""
+needs_update backend "$backend_image" && changed="$changed backend"
+needs_update frontend "$frontend_image" && changed="$changed frontend"
+case "$changed" in *backend*) backend_changes=yes ;; *) backend_changes="" ;; esac
+
+# Back up the database: every night when it changed since the last backup, and always before an update
+if [ -n "$backend_cid" ]; then
+    has_database=yes
+else
+    # A first installation, or a database whose container was removed ("docker-compose down")
+    # shellcheck disable=SC2016  # expanded by the container's sh
+    answer=$(backend_sh 'if [ -e "${DATABASE_URL#sqlite:///}" ]; then echo "yes $DATABASE_URL"; else echo "no $DATABASE_URL"; fi' \
+        2>>"$LOG_FILE") || fail "cannot look for a database, not updating (reason in $LOG_FILE)"
+    has_database=${answer%% *}
+    database_url=${answer#* }
+fi
 case "$database_url" in
-    sqlite:///*)
-        backup="$BACKUP_DIR/budget-$stamp.sqlite.gz"
-        backup_sqlite | gzip > "$PARTIAL" && gzip -t "$PARTIAL" \
-            && [ "$(gzip -dc "$PARTIAL" | head -c 15)" = "SQLite format 3" ] && mv "$PARTIAL" "$backup" ;;
-    *) backup="" ;;
+    sqlite:///*) ;;
+    *) fail "the backend's DATABASE_URL is not a sqlite:/// URL, so its database can't be backed up; not updating" ;;
 esac
-backup_ok=$?
-if [ -z "$backup" ]; then
-    log "No database to back up yet (no backend container yet)"
-elif [ "$backup_ok" -eq 0 ]; then
+stamp=$(date '+%Y%m%d-%H%M%S')
+previous_backup=$(ls -1t "$BACKUP_DIR"/budget-*.gz 2>/dev/null | head -n1)
+backup="$BACKUP_DIR/budget-$stamp.sqlite.gz"
+if [ "$has_database" = no ]; then
+    log "No database to back up yet (first installation)"
+    backup=""
+elif ! make_backup "$backup"; then
+    not_updating "database backup failed"
+elif [ -z "$changed" ] && [ "$FORCE" -eq 0 ] && [ -n "$previous_backup" ] \
+    && cmp -s <(gzip -dc "$backup") <(gzip -dc "$previous_backup"); then
+    # Nothing changed since the last backup, and no update follows
+    rm -f "$backup"
+    backup="$previous_backup"
+else
     log "Database backup: $backup"
     # Delete a backup only if it is beyond the newest $BACKUP_KEEP and older than $BACKUP_MIN_DAYS days
     ls -1t "$BACKUP_DIR"/budget-*.gz 2>/dev/null | tail -n +$((BACKUP_KEEP + 1)) | while read -r old; do
@@ -199,32 +841,51 @@ elif [ "$backup_ok" -eq 0 ]; then
             rm -f "$old" && log "Removed old backup $(basename "$old")"
         fi
     done
-else
-    fail "database backup failed, not updating"
 fi
+
+if [ -z "$changed" ] && [ "$FORCE" -eq 0 ]; then
+    # Nothing to install, but report a broken app (e.g. a backend crash-looping
+    # after a change to .env) instead of calling it up to date
+    ! start_if_stopped || log "The app was stopped and is started again"
+    if ! wait_healthy; then
+        save_logs
+        fail "up to date, but the app is not healthy ($status); last logs in $LOG_FILE"
+    fi
+    finished "Up to date"
+fi
+log "Updating:${changed:- (forced)}"
 
 # Keep the running images as :previous, so pruning can't remove them and a
-# rollback stays possible (see "Rolling back" in README_DOCKER.md)
-for service in $changed; do
-    cid=$(container_of "$service")
-    [ -z "$cid" ] && continue
-    image=$(docker inspect -f '{{.Config.Image}}' "$cid")
-    docker tag "$(docker inspect -f '{{.Image}}' "$cid")" "${image%:*}:previous" \
-        && log "Kept current $service image as ${image%:*}:previous"
-done
+# rollback stays possible (see "Rolling back an update" in README_DOCKER.md).
+# Named after the image in the compose file: that name leads back to them
+keep_image() { # <service> <image in the compose file> <container>; leaves the id in $kept
+    local previous
+    kept=""
+    case "$changed" in *"$1"*) ;; *) return 0 ;; esac
+    [ -n "$3" ] || return 0
+    case "$2" in
+        *@*|*:previous) not_updating "$2 ($1 in $compose_file) couldn't be undone if it is broken (name the image with a tag like :latest)" ;;
+    esac
+    previous=$(previous_name "$2")
+    if ! kept=$(docker inspect -f '{{.Image}}' "$3") || ! docker tag "$kept" "$previous" 2>>"$LOG_FILE"; then
+        not_updating "the current $1 image can't be kept"
+    fi
+    log "Kept current $1 image as $previous"
+}
+keep_image backend "$backend_image" "$backend_cid"
+old_backend=$kept
+keep_image frontend "$frontend_image" "$frontend_cid"
+old_frontend=$kept
 
-compose up -d $APP_SERVICES >>"$LOG_FILE" 2>&1 || fail "docker compose up failed"
-# nginx resolves the backend's address once at startup; a recreated backend may have a new one
-case "$changed" in
-    *backend*) compose restart frontend >>"$LOG_FILE" 2>&1 || fail "restarting frontend failed" ;;
-esac
-
-if ! wait_healthy; then
-    compose logs --tail 50 backend >>"$LOG_FILE" 2>&1
-    fail "backend not healthy after ${HEALTH_TIMEOUT}s (status: ${status:-unknown}); last logs in $LOG_FILE, backup in $BACKUP_DIR"
+# A rollback must be able to reach the receipt files; better not to update than to find out then
+if [ -n "$old_backend" ]; then
+    receipts=$(receipts_folder) && list_receipts >/dev/null 2>>"$LOG_FILE" \
+        || not_updating "the receipt folder of the backend can't be found or read on this machine"
 fi
+
+protected install_update
 
 # Remove superseded (dangling) images to save disk space
 docker image prune -f >/dev/null 2>&1
 
-log "Update complete, backend healthy"
+finished "Update complete, backend healthy"
