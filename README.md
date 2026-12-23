@@ -69,6 +69,15 @@ Bookings come in by hand, or in bulk from bank and Migros exports through small 
 - **Backend:** `pip install -r tests/requirements.txt`, then `pytest -n auto` from the repository root (about 25 s on 8 cores; plain `pytest` runs them one
   after another, about 60 s).
 - **Browser:** Playwright end-to-end tests in [e2e/](e2e/README.md).
+- **Go backend** ([`backend-go/`](backend-go/), the same app in Go, see
+  [Trying the Go backend](README_DOCKER.md#trying-the-go-backend)), in Docker, nothing to install:
+  - `scripts/go-dev.sh go test ./...`
+  - `scripts/test-parity.sh`: every Python test has its Go test, or a reason in `backend-go/parity-exceptions.txt`.
+  - `scripts/python-values.py`: the tables of Python's answers that the Go tests compare with (its header says how).
+  - `scripts/contract-check.sh`: the same requests to both backends, comparing answers and stored rows.
+
+  A fix goes into both backends. CI notices a change of Python alone only where the tables hold it, as with its texts and
+  many rules.
 - **Frontend:** `npm run lint`, `npm run type-check`, `npm run build` in `frontend/`.
 - CI runs all of them on every pull request (`.github/workflows/`).
 

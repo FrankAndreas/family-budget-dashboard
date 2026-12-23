@@ -368,9 +368,9 @@ computer: `sudo cp db-backups/undone-files-<time>/<name> /volume1/<your share>/r
 `sudo chmod 644 /volume1/<your share>/receipt`. The files have no ending: `file <name>` says what each one is (add
 `.jpg`, `.pdf` or `.eml`).
 
-**If the log says `THE UNDO STOPPED`** (the copies couldn't be made, e.g. the disk is full, or `compose.yaml` names
-other data): the database is not changed and nothing is lost, but the app is stopped. Remove the cause, then run the
-script again; it finishes the undo. Don't start the app yourself: a healthy app that someone has started is left as it
+**If the log says `THE UNDO STOPPED`** (the copies couldn't be made, e.g. the disk is full, `compose.yaml` names
+other data, or the receipt folder was replaced by a link): the database is not changed and nothing is lost, but the app
+is stopped. Remove the cause, then run the script again; it finishes the undo. Don't start the app yourself: a healthy app that someone has started is left as it
 is, and nothing is restored.
 
 **If it says `Docker doesn't answer`**, nothing needs doing: the next run finishes.
@@ -450,6 +450,27 @@ sudo docker start budget-backend
 sudo docker restart budget-frontend
 ```
 
+### Deploying from your computer
+To install the latest version right away, or to roll out a new version of `nas-update.sh`, run from a
+checkout of this repository:
+
+```bash
+cp .deploy.env.example .deploy.env   # once; then set NAS_HOST and NAS_DIR in it
+scripts/deploy-nas.sh
+```
+
+It shows how the NAS's `nas-update.sh` differs from the repository's, uploads it after you confirm, and
+runs the update. Add `--force` to restart the app even without a new version, e.g. after editing the
+compose file on the NAS. The compose file and `.env` belong to your deployment and are never copied.
+
+- Connect once by hand (`ssh user@<NAS_IP>`) to verify and accept the NAS's host key; the script never
+  accepts unknown keys.
+- **Password:** without further setup, ssh and sudo ask for it. To avoid typing it, set `NAS_PASS_CMD` in
+  `.deploy.env` to a command that prints it, e.g. `NAS_PASS_CMD=pass show nas` for the
+  [pass](https://www.passwordstore.org/) password manager. The password is piped straight to ssh and
+  `sudo` and never stored, shown or logged.
+- `.deploy.env` is gitignored, so your NAS address stays out of the repository.
+
 ## Trying the Go backend
 
 The same app also exists as a Go backend (image `backend-go`), which needs much less memory. It uses the same database,
@@ -462,17 +483,17 @@ Only you can do these steps (they need your GitHub account and the NAS):
    *You see:* the package says **Public**. (If you keep it private, the NAS needs `sudo docker login ghcr.io`, see
    [Setup](#setup).)
 2. **Take a note** of each account's balance in the app, and of the number of receipts waiting in the inbox.
-   *You see:* your note, to compare with in step 6.
+   *You see:* your note, to compare with in step 7.
 3. **Turn off both tasks** (**Task Scheduler**: untick the nightly task and the boot-up task) until the switch is
    done. Then, with `compose.yaml` still unchanged, **run `scripts/deploy-nas.sh`** on your computer (from an
    up-to-date `main`): it uploads the new update script and runs it, which backs the database up as it is now.
    *You see:* the diff of `nas-update.sh` to confirm, then `Database backup: …` (no such line if nothing was entered
    since the last backup: that one is current then) and at the end `Up to date` or `Update complete`. If it says
-   `FAILED`, stop here.
+   `FAILED`, stop here and tick both tasks again.
 
    **At once, keep a copy from before Go**, which no nightly run deletes (the other backups are gone after about a
    week). On the NAS; the app is stopped for the moment of the copy, and the receipt files are hard links that take no
-   room:
+   room. If `db-backups/before-go-files` exists from an earlier try, rename it first (else the copy goes inside it):
    ```bash
    cd /volume1/docker/family-budget
    sudo docker stop budget-backend
@@ -500,8 +521,9 @@ Only you can do these steps (they need your GitHub account and the NAS):
 5. **Run `scripts/deploy-nas.sh`** again. *You see:* `nas-update.sh: unchanged`, `Updating: backend …` and at the
    end `Update complete, backend healthy`. If it says `Up to date`, the file on the NAS wasn't changed. If it says
    `rolled back`, the old app runs again with your data: keep the log (`sudo cat logs/update.log`), change the image
-   line back to `…/backend:latest`, and stop here. In both cases tick both tasks again at the end.
-6. **Check the app:**
+   line back to `…/backend:latest`, do step 6 and stop there.
+6. **Turn both tasks on again**, however step 5 ended. *You see:* both ticked in **Task Scheduler**.
+7. **Check the app:**
    - [ ] log in on a phone and on a computer; *you see:* the same balances as in your note
    - [ ] book something, and split a booking; *you see:* both in the list
    - [ ] import a bank file and a Migros file that are already imported; *you see:* the preview shows every line as known
@@ -527,27 +549,6 @@ by the image name **never restores a database**. *You see:* `Updating: backend` 
 - Never start the app by hand while `db-backups/` has a file starting with `UPDATE-` or `UNDO-`.
 - Never delete `data/attachments/`, `db-backups/before-go…`, `db-backups/undone-…` or `:previous` images during the
   trial.
-
-### Deploying from your computer
-To install the latest version right away, or to roll out a new version of `nas-update.sh`, run from a
-checkout of this repository:
-
-```bash
-cp .deploy.env.example .deploy.env   # once; then set NAS_HOST and NAS_DIR in it
-scripts/deploy-nas.sh
-```
-
-It shows how the NAS's `nas-update.sh` differs from the repository's, uploads it after you confirm, and
-runs the update. Add `--force` to restart the app even without a new version, e.g. after editing the
-compose file on the NAS. The compose file and `.env` belong to your deployment and are never copied.
-
-- Connect once by hand (`ssh user@<NAS_IP>`) to verify and accept the NAS's host key; the script never
-  accepts unknown keys.
-- **Password:** without further setup, ssh and sudo ask for it. To avoid typing it, set `NAS_PASS_CMD` in
-  `.deploy.env` to a command that prints it, e.g. `NAS_PASS_CMD=pass show nas` for the
-  [pass](https://www.passwordstore.org/) password manager. The password is piped straight to ssh and
-  `sudo` and never stored, shown or logged.
-- `.deploy.env` is gitignored, so your NAS address stays out of the repository.
 
 ## Running it locally
 `docker compose up -d --build` builds both images from your checkout and starts them on
