@@ -507,6 +507,14 @@ python_to_broken_go() {
     backend_is python
     same "not even stopped" "$(restarts)" "$before"
     same "the next night: people" "$(people)" "Annika Late Next"
+    # README_DOCKER.md, "Updates": "up -d" after a changed setting
+    compose up -d >/dev/null 2>&1
+    compose restart frontend >/dev/null 2>&1
+    backend_is python
+    same "after up -d: people" "$(people)" "Annika Late Next"
+    publish go-rename backend-go    # the next pull
+    update
+    says "was tried before and undone"
     publish go-rename backend-go
     update "" --force
     same "with --force it is tried again: exit code" "$code" 1
@@ -752,16 +760,30 @@ gave_up_before_the_old_version_started() { # the new version's container is stil
     untouched
 }
 
+# The script that is on the NAS today. Where its commit isn't there (a shallow clone), a stand-in for what it does
+# without a new image: no backup
+todays_script() { git -C "$root" show 6d0ab4f:scripts/nas-update.sh 2>/dev/null || echo 'exit 0'; }
+
 before_the_switch() { # README_DOCKER.md, "Trying the Go backend": the copies to keep from before Go
-    local commands n
+    local commands step n
     start python backend
-    update    # the last night's backup
+    update    # a backup from weeks ago
+    todays_script > "$app/nas-update.sh"
+    "$tmp/add-person" Later
+    update    # today's script
+    # The README's step: what it has Andreas run on his computer brings the new script to the NAS and runs it
+    step=$(awk '/^## Trying the Go backend/{ go = 1 } go && /^3\. /{ on = 1 } go && /^4\. /{ exit } on' "$root/README_DOCKER.md")
+    if grep -q 'deploy-nas\.sh' <<<"$step"; then
+        cp "$script" "$app/nas-update.sh"
+        update
+        same "the run of that step" "$code" 0
+    fi
     commands=$(readme_commands '## Trying the Go backend')
     same "the README has the commands" "$(grep -c 'before-go' <<<"$commands" | sed 's/^[1-9].*/some/')" some
     follow "$commands"
-    same "the database from before" "$(people_in "$app/db-backups/before-go.sqlite.gz")" Annika
+    same "the database from before, with what was entered last" "$(people_in "$app/db-backups/before-go.sqlite.gz")" "Annika Later"
     same "the receipts from before" "$(cat "$app/db-backups/before-go-files/inbox/Annika-mail")" "the mail of Annika"
-    same "the app runs again" "$(people)" Annika
+    same "the app runs again" "$(people)" "Annika Later"
     age "30 days" "$app/db-backups/before-go.sqlite.gz"
     for n in 1 2 3 4 5 6; do
         echo old | gzip > "$app/db-backups/budget-2026010$n-000000.sqlite.gz"
@@ -770,7 +792,7 @@ before_the_switch() { # README_DOCKER.md, "Trying the Go backend": the copies to
     name_image backend-go
     update
     same "exit code" "$code" 0
-    same "the copy of the database stays" "$(people_in "$app/db-backups/before-go.sqlite.gz")" Annika
+    same "the copy of the database stays" "$(people_in "$app/db-backups/before-go.sqlite.gz")" "Annika Later"
     same "and that of the receipts" "$(cat "$app/db-backups/before-go-files/Annika-receipt")" "the receipt of Annika"
 }
 
@@ -1046,9 +1068,29 @@ started_by_hand() { # after the script had stopped it: a healthy one is never re
         says "Nothing is restored"
         says "the version from before"
         says "$(find "$app/db-backups" -maxdepth 1 -name 'budget-*.gz')"
+        says "The receipt files as they were before the update: $(the_snapshot 'undone-before-*')"
         same "what was entered stays" "$(people)" "Kaputt Later"
         nothing_left
     done
+    # The backend works but the frontend doesn't lead to it: nothing is restored either
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update "cut 1 docker tag sha256.*latest"
+    publish python backend-go
+    compose up -d >/dev/null 2>&1
+    "$tmp/add-person" Later
+    docker rm -f "$run-frontend" >/dev/null
+    update
+    same "no frontend: exit code" "$code" 1
+    says "the backend works, the frontend doesn't"
+    same "what was entered stays" "$(people_stored)" "Kaputt Later"
+    same "the update stays open" "$(find "$app/db-backups" -maxdepth 1 -name 'UPDATE-UNDOING.txt' | wc -l)" 1
+    compose up -d --no-deps frontend >/dev/null 2>&1
+    update
+    says "was started since then and is healthy"
+    same "people" "$(people)" "Kaputt Later"
+    nothing_left
 }
 
 same_second_copies() { # two undos' copies with one stamp: neither goes over the other

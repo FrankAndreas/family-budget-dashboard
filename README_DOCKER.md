@@ -352,7 +352,7 @@ older backup (from before `0024`) is first put back and started with the last Py
 ### Rolling back an update
 
 **A broken update undoes itself.** `nas-update.sh` puts the old images and the database from just before the update
-back, brings back receipt files the new version had deleted or changed, and the app runs as before. What the new
+back, brings back receipt files the new version had deleted, and the app runs as before. What the new
 version had left is kept in `db-backups/`:
 
 - `undone-<time>.sqlite.gz`: the database as the new version left it,
@@ -378,7 +378,11 @@ is, and nothing is restored.
 #### If the log says `THE ROLLBACK FAILED TOO`
 
 Also for `an earlier update couldn't be undone`. The message names the backup from just before the update and the
-images from before. Do these steps in this order, and delete nothing else:
+images from before. Do these steps in this order, and delete nothing else.
+
+Receipts: once the old version runs, it deletes within a day the files its database doesn't know. Those newer than
+the backup are then only in your copy from step 2 (`data/attachments`). Those the new version deleted are in
+`db-backups/undone-before-<time>/` or `db-backups/budget-<time>.files/` (the time of the backup).
 
 1. **Turn off** the nightly task and the boot-up task.
 2. Copy the whole app folder:
@@ -415,7 +419,7 @@ images from before. Do these steps in this order, and delete nothing else:
 
 You can change it back by the [image name](#the-way-back) (Python and
 Go), which keeps the database with everything entered since. To go back to the previous version of the same backend,
-first **disable the scheduled task**, then point its name at the previous image and recreate it:
+first **turn off both tasks** (nightly and boot-up), then point its name at the previous image and recreate it:
 
 ```bash
 cd /volume1/docker/family-budget
@@ -426,7 +430,7 @@ sudo docker restart budget-frontend
 
 (`backend-go` instead of `backend` in both names for the Go backend. Right after a switch between Python and Go,
 `:previous` under the new name is the other backend: use [the way back](#the-way-back) then.) This keeps the database,
-too. Re-enable the task once a fixed version is published.
+too. Turn the tasks on again once a fixed version is published.
 
 **Restoring a database backup** throws away everything entered since, so it is the last resort, for damaged data.
 Copy the receipt files first: the app deletes those the old database doesn't know.
@@ -459,12 +463,16 @@ Only you can do these steps (they need your GitHub account and the NAS):
    [Setup](#setup).)
 2. **Take a note** of each account's balance in the app, and of the number of receipts waiting in the inbox.
    *You see:* your note, to compare with in step 6.
-3. **Turn off the nightly task** (**Task Scheduler**, run it once by hand so that the newest backup has everything,
-   then untick it) until you have edited the file. *You see:* `Up to date` or `Update complete`, and the task is
-   unticked.
+3. **Turn off both tasks** (**Task Scheduler**: untick the nightly task and the boot-up task) until the switch is
+   done. Then, with `compose.yaml` still unchanged, **run `scripts/deploy-nas.sh`** on your computer (from an
+   up-to-date `main`): it uploads the new update script and runs it, which backs the database up as it is now.
+   *You see:* the diff of `nas-update.sh` to confirm, then `Database backup: …` (no such line if nothing was entered
+   since the last backup: that one is current then) and at the end `Up to date` or `Update complete`. If it says
+   `FAILED`, stop here.
 
-   Then **keep a copy from before Go**, which no nightly run deletes (the other backups are gone after about a week).
-   The app is stopped for the moment of the copy; the receipt files are hard links and take no room:
+   **At once, keep a copy from before Go**, which no nightly run deletes (the other backups are gone after about a
+   week). On the NAS; the app is stopped for the moment of the copy, and the receipt files are hard links that take no
+   room:
    ```bash
    cd /volume1/docker/family-budget
    sudo docker stop budget-backend
@@ -489,11 +497,10 @@ Only you can do these steps (they need your GitHub account and the NAS):
    ```
    Keep the indentation of the file. If the backend or the frontend has a `build:` line, delete it.
    *You see:* `sudo docker-compose config -q` in the app folder prints nothing.
-5. **Run `scripts/deploy-nas.sh`** on your computer (from an up-to-date `main`); it uploads the new update script and
-   runs it. *You see:* the diff of `nas-update.sh` to confirm, then `Database backup: …`, `Updating: backend …` and at
-   the end `Update complete, backend healthy`. If it says `Up to date`, the file on the NAS wasn't changed. If it says
+5. **Run `scripts/deploy-nas.sh`** again. *You see:* `nas-update.sh: unchanged`, `Updating: backend …` and at the
+   end `Update complete, backend healthy`. If it says `Up to date`, the file on the NAS wasn't changed. If it says
    `rolled back`, the old app runs again with your data: keep the log (`sudo cat logs/update.log`), change the image
-   line back to `…/backend:latest`, and stop here. In both cases tick the nightly task again at the end.
+   line back to `…/backend:latest`, and stop here. In both cases tick both tasks again at the end.
 6. **Check the app:**
    - [ ] log in on a phone and on a computer; *you see:* the same balances as in your note
    - [ ] book something, and split a booking; *you see:* both in the list
