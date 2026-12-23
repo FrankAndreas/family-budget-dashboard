@@ -191,19 +191,82 @@ leaves the CI.
 
 **Andreas's alone:** approving design and plan, merging, making the package public, everything on the NAS.
 
-## Deliberate differences (expected; the proof adds to this list)
+## Deliberate differences (checked by the proof; the frontend and the family's files meet none of them)
 
-- **Requests are read strictly:** no `"5"` or `5.0` for a whole number, no `1` for true. Checked first: the frontend never
-  sends such values. Texts of a 422 differ; its status doesn't.
-- **Whole amounts are answered as `4`,** not `4.0`. To JavaScript it is the same number. The export and stored JSON keep `4.0`.
-- **Login comes before the body:** a broken body from somebody not logged in is a 401, not a 422.
-- **Photos stand upright** for the AI and in the scan list. Python ignores the phone's rotation mark, so some lie on their side.
-- **The AI client follows no redirects;** Python's did, with the token.
-- **More is removed from PDF texts** before they go to the AI (see Receipts).
-- **Pictures aren't byte-identical** to Pillow's, and PDF texts are spaced differently.
-- **The text about broken JSON in an import** names the line as today, but the reason in other words.
-- **Settings are read once at the start.** A `DATABASE_URL` that isn't SQLite, or an unknown schema version, stops the start.
-- **`/docs`, `/redoc` and a slash at a path's end** don't exist. **No log line for each request.**
+**Requests**
+
+- **Requests are read strictly:** no `"5"` or `5.0` for a whole number, no `1` for true, no number as a booking date, no
+  day with a time where a day is asked (wishes), no `" 1"` as a total. The frontend never sends these. Texts of a 422
+  differ; its status doesn't.
+- **`null` in a change means "not said":** person, privacy, category, tag, account and budget settings, a booking's date
+  and category. Python answered 422 or 500, or stored an empty value that broke later answers. A new account with
+  `"type": null` becomes a bank account.
+- **Login comes before the body:** a broken body or upload form from somebody not logged in is a 401.
+- **Odd requests get other refusals:** a broken upload form (422, Python 400), a broken `Range` (416, Python 400), a
+  number too large in the address (422, Python 500).
+- **`HEAD` is answered** wherever `GET` is. **`/docs`, `/redoc` and a slash at a path's end** don't exist. The API
+  description (`/openapi.json`) names no limits or defaults.
+
+**Answers**
+
+- **Whole amounts are answered as `4`,** not `4.0`. To JavaScript it is the same number. The export and stored JSON keep
+  `4.0`.
+- **JSON answers end with a line break.**
+- **The export ZIP has other bytes;** its files and their contents are the same. Where two tags of one receipt line tie
+  in a report, their order is fixed (Python: random).
+
+**Money and data**
+
+- **Numbers beyond any amount** (an exponent over 1000, infinity) are refused. A price or planned cost that would round
+  to 0.00 is refused.
+- **An investment or lease that ends after the year 9999** is not stored. Python stored it, and the list of investments
+  failed from then on.
+- **Receipt files:** written to disk before their row; removed right away when a person is removed or a settlement
+  deleted (Python: at the nightly sweep). A settlement is deleted in one step. A waiting mail or photo keeps its file if
+  the booking is refused (Python lost it).
+- **Faults of Python that Go doesn't have:** a receipt with the same article twice books in any order; removing a person
+  and deleting their tagged investment works; the nightly sweep goes on after an error.
+
+**Photos, PDFs and the AI**
+
+- **Photos stand upright** for the AI and in the scan list. Python ignores the phone's rotation mark.
+- **Pictures aren't byte-identical** to Pillow's; transparency becomes white. A mail attachment is opened only if it is
+  JPEG, PNG, WebP or GIF.
+- **PDF texts are spaced differently, and more is removed from them** before they go to the AI (see Receipts). A PDF with
+  AES protection goes as filtered text (Python sent unfiltered page pictures).
+- **Limits for PDFs:** one at a time, 512 MiB, 30 s per tool, 45 s for preparing a file. A huge page is drawn small.
+  Whoever hangs up meanwhile leaves nothing behind.
+- **The AI:** no redirects are followed (Python followed them, with the token), 60 s in all, an answer of at most 8 MiB.
+  An answer with `NaN` counts as unreadable.
+
+**Mail**
+
+- **The sender is read more strictly** (403 where Python may take the mail): a second, empty `From` header, an unclosed
+  quote, blanks inside an address, groups, a name encoded in UTF-7, UTF-16 or ISO-2022-JP. A real mail program that
+  writes one of these would be refused: look for it in the NAS trial.
+- **Kept whole:** a `Message-ID` or a file name with blanks. The same mail arriving twice at once is a "duplicate"
+  (Python 500). A mail whose text is in an unknown charset or in UTF-7 can't be read for the AI (400).
+
+**Import and inventory**
+
+- **Migros preview:** the articles come sorted; a preview that is refused doesn't ask the AI first. A new rule's
+  "receipt expected" takes only true or false.
+- **The inventory:** its answer may be 1 MiB and take 5 s in all. A cut-off answer or an address without `http://` is
+  "not reachable". The setting is read at the start.
+
+**Running it**
+
+- **Settings are read once at the start;** an empty variable counts as unset. A `DATABASE_URL` that isn't SQLite stops
+  the start. So does a database that is not at today's schema version (Python upgrades an older one).
+- **No log line for each request.**
+
+### To try on the NAS
+
+1. One forwarded receipt mail from each person's mail program.
+2. A bank statement and a Migros file that are already imported: the preview shows every line as known.
+3. A few real receipts read by the AI: are all articles there, with their prices?
+4. A scanned PDF of several pages.
+5. A short bill with text printed sideways along its edge: are articles and prices still together?
 
 ## Left to the builder
 
