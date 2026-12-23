@@ -1,6 +1,6 @@
 package articlerules_test
 
-// apply_to_draft: test_article_suggestions.py's tests of it read a receipt with the AI (tasks 9 and 10).
+// apply_to_draft alone: test_article_suggestions.py tests it by reading a receipt with the AI.
 
 import (
 	"testing"

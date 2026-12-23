@@ -227,7 +227,7 @@ func TestMonthEndInSwitzerland(t *testing.T) {
 	}
 }
 
-// test_functional_review.py's German month check (its file comes in task 8): the person's language names the month.
+// test_functional_review.py's German month check: the person's language names the month.
 func TestMonthCheckInGerman(t *testing.T) {
 	c := clearingMum(t)
 	c.w.SetLanguage(c.headers, "de")

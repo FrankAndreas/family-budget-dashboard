@@ -1,7 +1,7 @@
 package ai_test
 
 // Suggest and SuggestArticles: what test_bank_ai.py and test_article_suggestions_ai.py ask of receipt_ai.suggest and
-// suggest_articles (the article route comes with task 12). The bank import's own cases are in package api.
+// suggest_articles. The bank import's own cases are in package api.
 
 import (
 	"context"

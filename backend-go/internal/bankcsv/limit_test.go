@@ -7,7 +7,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/bankcsv"
 )
 
-// Task 11's review: a small file of very many lines built them all before the import counted them. Lines past the limit
+// A small file of very many lines must not build them all before the import counts them. Lines past the limit
 // are still read, for the errors Python finds in them.
 func TestRowsPastTheLimitAreNotKept(t *testing.T) {
 	head := "IBAN;Booked At;Text;Credit/Debit Amount\n"

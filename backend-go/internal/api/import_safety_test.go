@@ -1,6 +1,6 @@
 package api_test
 
-// What the brief asks beyond Python's tests: two imports at once, a preview that writes nothing, and hostile files.
+// Beyond Python's tests: two imports at once, a preview that writes nothing, and hostile files.
 
 import (
 	"bytes"

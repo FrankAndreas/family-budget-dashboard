@@ -5,8 +5,7 @@
 #   scripts/measure-memory.sh
 # Per step: what the whole container holds that is its own (anonymous memory and swap, also of Poppler's short
 # processes), the most of it during the step (sampled every 10 ms), and the app's own process. The Go backend runs with
-# GOMEMLIMIT=64MiB, which docker-compose.yml is to set at the switch (it doesn't yet: until then these aren't the
-# figures of the real setup); MEMORY=256m also limits both containers.
+# GOMEMLIMIT=64MiB, as docker-compose.yml sets it; MEMORY=256m also limits both containers.
 # PYTHON: the Python with the backend's packages (default venv/bin/python); PY_IMAGE, GO_IMAGE: images to use instead
 # of building them. The AI and the hub are stand-ins (contract_session.py); the containers are in a network of their own
 # that leads nowhere else; they, it, the images built here and the invented files are removed at the end. Needs openssl
