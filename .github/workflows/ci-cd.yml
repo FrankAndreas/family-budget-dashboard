@@ -449,7 +449,8 @@ jobs:
       - name: Upload the digest
         uses: actions/upload-artifact@v7
         with:
-          name: digest-${{ matrix.image }}-${{ matrix.platform }}
+          # The image last: `digest-backend-*` would also match the digests of backend-go
+          name: digest-${{ matrix.platform }}-${{ matrix.image }}
           path: digests/*
           if-no-files-found: error
           retention-days: 1
@@ -474,7 +475,7 @@ jobs:
       - name: Download the digests
         uses: actions/download-artifact@v8
         with:
-          pattern: digest-${{ matrix.image }}-*
+          pattern: digest-*-${{ matrix.image }}
           path: digests
           merge-multiple: true
 
