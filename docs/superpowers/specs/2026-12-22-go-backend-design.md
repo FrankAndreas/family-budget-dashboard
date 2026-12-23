@@ -111,6 +111,8 @@ Commands: `serve`, `healthcheck`, `backup <path|->`, `restore <path|->`.
 - **Open without a login,** as today: `/`, `/health`, `GET /api/v1/hub` and `GET /api/v1/categories` (which uses the login's
   language if there is one, and answers a dependent child too). `POST /api/v1/inbound` has its own secret. A test lists
   all routes that answer without a login, so none is added by accident.
+- `/openapi.json` is open without a login too, as in Python. nginx passes only `/api/` on to the backend, so only
+  containers on the same network reach it.
 - The people copied from the hub follow `hub_people.py`, including linking by name only at the first switch, swapped
   names, and a parent who becomes a child.
 - `privacy.py`'s access levels become one package that every route asks. A table test compares all combinations of role,
@@ -163,7 +165,7 @@ language comes from the person, else the browser, else `DEFAULT_LANGUAGE`, and i
   a child with Jugendlohn, a dependent child and a removed person. Every allowed difference is named; any other fails.
 - **Crossing over:** the same data folder, Python → Go → Python, with bookings, imports and receipts at each step.
 - **Browser tests** run against both backends in CI until Python goes (a switch in `playwright.config.ts`).
-- **API types:** the repo has none generated from the API. `compare-api-types.sh` compares both `openapi.json` files.
+- **API types:** the repo has none generated from the API. `compare-openapi.py` compares both `openapi.json` files.
 - **Memory:** at rest, and 30 seconds after a 10 MB photo, a scanned 5-page PDF, a 1000-row import and an export.
 - A review after every task, then a security review and a whole-branch review.
 
@@ -177,6 +179,12 @@ All data is invented. Go runs only in Docker. Before building images, `/home` ne
 - **Receipts survive a way back** (*my call*). The database backup doesn't hold the files, and a file without a row is swept
   after an hour. So before the script puts an older database back, it copies all receipt files changed since that backup to
   `db-backups/undone-files-…/`, and says so in its log. They stay until Andreas deletes them.
+- **Each update keeps a snapshot of the receipt files** beside its backup (`db-backups/budget-<time>.files/`, hard links).
+  An undo puts back from it what the new version deleted or changed, and keeps it as
+  `db-backups/undone-before-<time>/`. The script runs as root, so it follows no link in the receipt folder, and stops if
+  the folder itself, or one between it and the mounted data folder, is a link.
+- **A version that was undone isn't installed again** the next night (`db-backups/refused-images`), until another one is
+  published or the script runs with `--force`.
 - **Going back by hand never restores a database:** only the image name changes, and Python goes on with everything entered
   since.
 - Kept from today's script: a cut-off backup never looks finished, and the frontend restarts with a new backend.
