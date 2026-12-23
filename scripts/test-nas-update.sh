@@ -26,6 +26,15 @@ if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
     exit 1
 fi
 tmp=""
+# Each run of the script is a session of its own (setsid): its parts have process groups of their own, which a Ctrl-C
+# here doesn't reach. None may live on once the stand-in for "docker" is gone: it would find the real one
+kill_scripts() {
+    local session
+    [ -n "$tmp" ] && [ -e "$tmp/sessions" ] || return 0
+    while read -r session; do
+        while pkill -KILL -s "$session" 2>/dev/null; do sleep 0.1; done
+    done < "$tmp/sessions"
+}
 remove_containers() { # not "compose down": a case may have left a compose file with a mistake
     local things
     things=$(docker ps -aq --filter "label=com.docker.compose.project=$run")
@@ -35,12 +44,18 @@ remove_containers() { # not "compose down": a case may have left a compose file 
 cleanup() {
     local things
     trap '' INT TERM    # a second one must not leave half of it
+    kill_scripts
+    docker rm -f "$run-script" >/dev/null 2>&1 || true
     remove_containers
     docker network rm "${run}_default" >/dev/null 2>&1 || true
+    # What a run as root has left in the app folder is given back first, else it couldn't be removed (also when a
+    # case has failed half way)
+    [ -z "$tmp" ] || ! docker image inspect "$run/script" >/dev/null 2>&1 \
+        || docker run --rm --name "$run-script" -v "$tmp:/t" --entrypoint chown "$run/script" -R "$(id -u):$(id -g)" /t >/dev/null 2>&1 || true
     things=$(docker images --format '{{.Repository}}:{{.Tag}}' --filter "reference=$run/*")
     # shellcheck disable=SC2086
     [ -z "$things" ] || docker rmi $things >/dev/null 2>&1 || true
-    [ -z "$tmp" ] || { chmod -R u+rwX "$tmp"; rm -rf "$tmp"; }
+    [ -z "$tmp" ] || { chmod -R u+rwX "$tmp" 2>/dev/null || true; rm -rf "$tmp"; }
 }
 # Before the first build, so a failure from here on leaves nothing
 trap cleanup EXIT
@@ -93,14 +108,23 @@ take_receipts() {
     [ -e "$receipts/go-new" ] || echo "a receipt the new version took" > "$receipts/go-new"
     [ -e "$receipts/inbox/go-mail" ] || echo "a mail the new version received" > "$receipts/inbox/go-mail"
 }
+# Deletes what was there before: a booked receipt, the waiting mails with their folder; changes another file
+delete_receipts() {
+    rm -rf "$receipts/Annika-receipt" "$receipts/inbox"
+    [ ! -e "$receipts/changed" ] || { rm "$receipts/changed"; echo "written by the new version" > "$receipts/changed"; }
+    mkdir -p "$receipts/@eaDir" && echo "a thumbnail of the NAS" > "$receipts/@eaDir/thumb"
+}
 case "$1" in
     rename) take_receipts; change 's/Annika/Kaputt/g'; exec family-budget serve --port 8009 ;;
+    delete) delete_receipts; change 's/Annika/Kaputt/g'; exec family-budget serve --port 8009 ;;
+    tidy) rm -f "$receipts"/old-1; exec family-budget serve ;;
+    purge) rm -f "$receipts"/old-*; exec family-budget serve ;;
     big) head -c 400000 /dev/urandom > "$receipts/go-big"; take_receipts; change 's/Annika/Kaputt/g'; exec family-budget serve --port 8009 ;;
     wreck) take_receipts; change '$_ = "x" x length'; exec sleep 600 ;;
     crash) exit 1 ;;
 esac
 EOF
-for how in rename big wreck crash; do
+for how in rename big delete tidy purge wreck crash; do
     docker build -q -t "$run/go-$how" -f - "$tmp/broken" >/dev/null <<EOF
 FROM $run/go
 COPY broken.sh /broken.sh
@@ -154,6 +178,12 @@ real() {
     exec "$docker" "$@"
 }
 if [ -n "$v1" ] && [ "$1" = compose ]; then echo "docker: 'compose' is not a docker command" >&2; exit 1; fi
+# Docker goes away, from the call like "gone-at <pattern>" on, or after the one like "gone-after <pattern>"
+gone() { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+[ ! -e "$tmp/gone" ] || gone
+read -r what pattern_of_gone <<<"$fault"
+if [ "$what" = gone-at ] && [[ "$line" =~ $pattern_of_gone ]]; then touch "$tmp/gone"; gone; fi
+if [ "$what" = gone-after ] && [[ "$line" =~ $pattern_of_gone ]]; then (real "$@"); touch "$tmp/gone"; exit 0; fi
 case "$fault:$called" in
     pull-fails:*" pull --quiet "*) echo "made to fail" >&2; exit 1 ;;
     stop-fails:*"compose stop backend") echo "made to fail" >&2; exit 1 ;;
@@ -188,7 +218,7 @@ EOF
 chmod +x "$bin/docker"
 [ -z "${COMPOSE_V1:-}" ] || ln -s docker "$bin/docker-compose"
 # cp, mv, rm and sync: cut off by a power cut, or made to fail
-for tool in cp mv rm sync; do
+for tool in cp mv rm sync ln; do
     cat > "$bin/$tool" <<'EOF'
 #!/usr/bin/env bash
 . "$(dirname "$0")/noted"
@@ -198,14 +228,30 @@ case "$fault:$tool $*" in
     # A folder nothing can be removed from, when the update is over
     marker-stays:"rm "*UPDATE-*) echo "made to fail" >&2; exit 1 ;;
     # A receipt that can't be read, one that arrives short, and a NAS that won't carry over time and owner
-    cp-fails:"cp "*attachments/*) echo "made to fail" >&2; exit 1 ;;
-    cp-short:"cp "*attachments/*) command cp "$@" && truncate -s 3 "${@: -1}"; exit ;;
-    cp-p-refused:"cp -p "*attachments/*) echo "made to fail" >&2; exit 1 ;;
+    cp-fails:"cp "*.undone-files.partial*) echo "made to fail" >&2; exit 1 ;;
+    cp-short:"cp "*.undone-files.partial*) command cp "$@" && truncate -s 3 "${@: -1}"; exit ;;
+    cp-p-refused:"cp -p "*.undone-files.partial*) echo "made to fail" >&2; exit 1 ;;
+    # The NAS makes a folder of its own in the copy while it is made
+    eadir:"cp "*.undone-files.partial*) copy="${@: -1}"; mkdir -p "${copy%/*}/@eaDir" && echo thumb > "${copy%/*}/@eaDir/thumb" ;;
+    # No hard links, as between two shared folders; and no copy either
+    no-links:"cp -al "*) echo "made to fail" >&2; exit 1 ;;
+    no-snapshot:"cp -a"*.files.partial*) echo "made to fail" >&2; exit 1 ;;
 esac
 exec "$tool" "$@"
 EOF
     chmod +x "$bin/$tool"
 done
+# The stamp of copies made in the same second: with the fault "same-second" every copy of an undo gets this one
+cat > "$bin/date" <<EOF
+#!/usr/bin/env bash
+if [ "\$(cat "$tmp/fault" 2>/dev/null)" = same-second ] && [ "\$*" = "+%Y%m%d-%H%M%S" ] && [ -e "\$PWD/db-backups/UPDATE-UNDOING.txt" ]; then
+    echo 20260101-101010
+    exit
+fi
+PATH=\${PATH#*:}
+exec date "\$@"
+EOF
+chmod +x "$bin/date"
 # The same for a script that runs in a container with BusyBox's tools (the cases there), which has its docker elsewhere
 # and keeps those tools
 mkdir "$bin-in-container"
@@ -283,7 +329,7 @@ publish() { docker tag "$run/$1" "$run/$2:latest"; } # <image> <name>: the name 
 set_up() { # <image> <name>: the app folder and its names, nothing started
     echo "   - starting with $1"
     remove_containers
-    [ ! -e "$app/data" ] || chmod -R u+rwX "$app"
+    [ ! -e "$app/data" ] || chmod -R u+rwX "$app" 2>/dev/null || true    # not a folder Docker made for a bind
     rm -rf "${app:?}"/* "$app/.env" "$app/.update.lock" "$tmp/fault" "$tmp/calls"
     cp "$script" "$app/nas-update.sh"
     # The repository's compose file, with names, ports and a faster healthcheck of this run; the app without a hub
@@ -306,20 +352,57 @@ start() { # <image> <name>: the app with this backend image under this name, Ann
 owned() { # what no update may touch: the data folder's other files and Annika's receipts, with owner, mode and time
     (cd "$app/data" && sha256sum other.txt attachments/Annika-receipt attachments/inbox/Annika-mail &&
         stat -c '%n %u:%g %a' . budget.db other.txt &&
-        stat -c '%n %u:%g %a %Y' attachments/Annika-receipt attachments/inbox/Annika-mail)
+        stat -c '%n %u:%g %a %Y' attachments/Annika-receipt attachments/inbox/Annika-mail &&
+        stat -c '%n %u:%g %a' attachments attachments/inbox)
 }
 update() { # [fault] [option]...: runs the script; its output in $tmp/output, its exit code in $code
     echo "${1:-}" > "$tmp/fault"
     shift || true
     : > "$tmp/calls"
+    rm -f "$tmp/gone"
     code=0
-    # In a process group of its own, as from a terminal
-    set -m
-    (cd / && PATH="$bin:$PATH" HEALTH_TIMEOUT="${timeout:-20}" exec bash "$app/nas-update.sh" "$@") </dev/null >"$tmp/output" 2>&1 &
-    set +m
+    # In a session and process group of its own, as from a terminal
+    (cd / && PATH="$bin:$PATH" HEALTH_TIMEOUT="${timeout:-20}" exec setsid bash "$app/nas-update.sh" "$@") </dev/null >"$tmp/output" 2>&1 &
     echo $! > "$tmp/group"
+    echo $! >> "$tmp/sessions"
     { wait $! || code=$?; } 2>/dev/null
     : > "$tmp/fault"
+    rm -f "$tmp/gone"
+}
+receipt() { cat "$app/data/attachments/$1" 2>/dev/null || echo "(gone)"; }
+snapshots() { find "$app/db-backups" -maxdepth 1 -type d -name "${1:-budget-*.files}" | wc -l; }
+the_snapshot() { find "$app/db-backups" -maxdepth 1 -type d -name "$1" | sort | tail -n 1; }
+listing() { # <folder>: every file and folder with owner, mode and, for files, time and content
+    (cd "$1" && find . -name @eaDir -prune -o -type d -exec stat -c '%n %u:%g %a' {} + && find . -name @eaDir -prune -o -type f -exec stat -c '%n %u:%g %a %Y' {} + &&
+        find . -name @eaDir -prune -o -type f -exec sha256sum {} +) | sort
+}
+more_receipts() { # <number>: files without a row, new enough that the sweep leaves them
+    local n
+    for n in $(seq "$1"); do echo "old receipt $n" > "$app/data/attachments/old-$n"; done
+}
+# The commands of a part of README_DOCKER.md, as they stand there: all ```bash blocks under the heading
+readme_commands() { # <heading line>
+    awk -v heading="$1" '
+        $0 == heading { inside = 1; next }
+        inside && !code && /^#+ / { exit }
+        inside && /^ *```bash *$/ { code = 1; indent = index($0, "`") - 1; next }
+        inside && code && /^ *``` *$/ { code = 0; next }
+        inside && code { print substr($0, indent + 1) }' "$root/README_DOCKER.md"
+}
+follow() { # <commands> <placeholder=value>...: runs them in this run's app folder, with its names, without root
+    local text=$1 pair
+    shift
+    for pair in "$@"; do text=${text//"${pair%%=*}"/"${pair#*=}"}; done
+    text=${text//\/volume1\/docker\/family-budget/$app}
+    text=${text//budget-backend/$run-backend}
+    text=${text//budget-frontend/$run-frontend}
+    {
+        echo "set -e"
+        echo "sudo() { \"\$@\"; }"
+        echo "docker-compose() { (cd \"$app\" && \"$real_docker\" compose -p $run \"\$@\"); }"
+        echo "$text"
+    } > "$tmp/follow"
+    bash "$tmp/follow" > "$tmp/followed" 2>&1 || { bad "the README's commands fail"; sed 's/^/   | /' "$tmp/followed"; }
 }
 
 failed=0
@@ -377,6 +460,11 @@ python_to_go() {
     same "Docker's healthcheck" "$(container backend '{{.State.Health.Status}}')" healthy
     same "no receipt files copied" "$(folders)" 0
     nothing_left
+    same "one snapshot of the receipts, named like the last backup" "$(snapshots)" 1
+    local snapshot
+    snapshot=$(the_snapshot 'budget-*.files')
+    same "beside its backup" "$([ -e "${snapshot%.files}.sqlite.gz" ] && echo yes)" yes
+    same "made of hard links" "$([ "$snapshot/Annika-receipt" -ef "$app/data/attachments/Annika-receipt" ] && echo yes)" yes
     local before
     before=$(restarts)
     update
@@ -407,14 +495,29 @@ python_to_broken_go() {
     same "the copy is on the disk before anything is overwritten" "$(synced_before_restore)" yes
     same "Late's receipt, older than the backup, stays where it is" "$(cat "$app/data/attachments/Late-receipt")" "the receipt of Late"
     untouched
-    # The same broken image is still published the next night: undone again, nothing lost
+    # The same broken image is still published the next night: not installed again
     "$tmp/add-person" Next
+    local before
+    before=$(restarts)
     publish go-rename backend-go
     update
     same "the next night: exit code" "$code" 1
+    says "was tried before and undone"
+    says "--force"
     backend_is python
+    same "not even stopped" "$(restarts)" "$before"
     same "the next night: people" "$(people)" "Annika Late Next"
-    both_copied
+    publish go-rename backend-go
+    update "" --force
+    same "with --force it is tried again: exit code" "$code" 1
+    says "rolled back to the previous version, which is healthy"
+    same "people" "$(people)" "Annika Late Next"
+    # Another image is published: installed as ever
+    publish go backend-go
+    update
+    same "a fixed image: exit code" "$code" 0
+    backend_is go
+    same "people" "$(people)" "Annika Late Next"
     untouched
 }
 
@@ -536,12 +639,16 @@ old_backups() { # the newest 5 and all of the last 7 days stay; what rollbacks h
     done
     age "30 days" "$app/db-backups/undone-20260101-000000.sqlite.gz" "$app/db-backups/undone-files-20260101-000000/a-receipt" \
         "$app/db-backups/undone-files-20260101-000000"
+    mkdir "$app"/db-backups/{budget-20260101-000000.files,budget-20260108-000000.files,undone-before-20260101-000000,kept-files-20260101-000000,before-go-files}
     update
     same "exit code" "$code" 0
     same "5 backups" "$(backups)" 5
     same "the oldest of them" "$(find "$app/db-backups" -name 'budget-2026010*' | sort | head -n 1 | sed 's|.*/||')" budget-20260105-000000.sqlite.gz
     same "a rollback's database copy stays" "$(find "$app/db-backups" -name 'undone-20260101-000000.sqlite.gz' | wc -l)" 1
     same "and its receipt files" "$(cat "$app/db-backups/undone-files-20260101-000000/a-receipt")" kept
+    same "a snapshot goes with its backup, the others stay" \
+        "$(cd "$app/db-backups" && echo budget-*.files undone-before-* kept-files-* before-go-files)" \
+        "budget-20260108-000000.files undone-before-20260101-000000 kept-files-20260101-000000 before-go-files"
     same "root only" "$(stat -c %a "$app/db-backups" "$app/logs" | paste -sd ' ')" "700 700"
 }
 
@@ -611,15 +718,358 @@ failed_restore() {
     says "an earlier update couldn't be undone"
     says "$backup"
     same "the next night: still stopped" "$(container backend '{{.State.Running}}')" false
-    # README_DOCKER.md, "Rolling back an update": the previous image has its name back already
-    (cd "$app" && command cp -a data/attachments "db-backups/receipts-by-hand" \
-        && command cp -p data/budget.db data/restored.db && gunzip -c "$backup" > data/restored.db \
-        && command rm -f data/budget.db-journal data/budget.db-wal data/budget.db-shm && command mv data/restored.db data/budget.db)
-    compose up -d >/dev/null 2>&1
-    command rm "$app/db-backups/UNDO-FAILED.txt"
+    follow_the_readme_after_a_failed_rollback
     backend_is python
     same "put back by hand: people" "$(people)" "Annika"
     untouched
+}
+
+# README_DOCKER.md, "If the log says THE ROLLBACK FAILED TOO": its commands, with what the script's message names
+follow_the_readme_after_a_failed_rollback() {
+    local commands backup id name
+    commands=$(readme_commands '#### If the log says `THE ROLLBACK FAILED TOO`')
+    same "the README has the commands" "$(grep -c 'docker tag ID_FROM_THE_MESSAGE IMAGE_NAME_IN_COMPOSE_YAML' <<<"$commands")" 1
+    backup=$(sed -n 's/.*backup from just before the update: \([^ ]*\)\.sqlite\.gz.*/\1/p' "$tmp/output" | tail -n 1)
+    # Each image the message names: "backend <id> (as <name>)"
+    while read -r id name; do
+        follow "$(grep 'docker tag ID_FROM' <<<"$commands")" "ID_FROM_THE_MESSAGE=$id" "IMAGE_NAME_IN_COMPOSE_YAML=$name"
+    done < <(grep -o '\(backend\|frontend\) sha256:[0-9a-f]* (as [^)]*)' "$tmp/output" | sort -u | awk '{ sub(/\)$/, "", $4); print $2, $4 }')
+    follow "$(grep -v 'docker tag ID_FROM' <<<"$commands")" "BACKUP_FROM_THE_MESSAGE=${backup##*/}"
+}
+
+gave_up_before_the_old_version_started() { # the new version's container is still there: only "up -d" replaces it
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update restore-fails
+    same "exit code" "$code" 1
+    says "THE ROLLBACK FAILED TOO"
+    same "the new version's container is still there" "$(container backend '{{.Image}}')" "$(image_id "$run/go-rename")"
+    follow_the_readme_after_a_failed_rollback
+    backend_is python
+    same "people" "$(people)" "Annika"
+    same "no update is open" "$(find "$app/db-backups" -maxdepth 1 -name 'U*.txt' | wc -l)" 0
+    untouched
+}
+
+before_the_switch() { # README_DOCKER.md, "Trying the Go backend": the copies to keep from before Go
+    local commands n
+    start python backend
+    update    # the last night's backup
+    commands=$(readme_commands '## Trying the Go backend')
+    same "the README has the commands" "$(grep -c 'before-go' <<<"$commands" | sed 's/^[1-9].*/some/')" some
+    follow "$commands"
+    same "the database from before" "$(people_in "$app/db-backups/before-go.sqlite.gz")" Annika
+    same "the receipts from before" "$(cat "$app/db-backups/before-go-files/inbox/Annika-mail")" "the mail of Annika"
+    same "the app runs again" "$(people)" Annika
+    age "30 days" "$app/db-backups/before-go.sqlite.gz"
+    for n in 1 2 3 4 5 6; do
+        echo old | gzip > "$app/db-backups/budget-2026010$n-000000.sqlite.gz"
+        age "$((20 - n)) days" "$app/db-backups/budget-2026010$n-000000.sqlite.gz"
+    done
+    name_image backend-go
+    update
+    same "exit code" "$code" 0
+    same "the copy of the database stays" "$(people_in "$app/db-backups/before-go.sqlite.gz")" Annika
+    same "and that of the receipts" "$(cat "$app/db-backups/before-go-files/Annika-receipt")" "the receipt of Annika"
+}
+
+wrong_compose() { # a slip in compose.yaml: the new backend would make an empty database beside the receipts and sweep them
+    local slip before what
+    for slip in 's|data/budget.db|data/buget.db|' 's|- GOMEMLIMIT=64MiB|- ATTACHMENTS_DIR=./data/other|' 's|./data:/app/data|./dta:/app/data|'; do
+        for what in "a new image" "--force" "a new frontend" "a stopped backend" "a crashing backend"; do
+            if [ "$what" = "a crashing backend" ]; then
+                start go backend-go
+                publish go-crash backend-go
+                compose up -d >/dev/null 2>&1
+                publish go backend-go
+            else
+                start python backend
+            fi
+            age "3 hours" "$app/data/attachments/Annika-receipt" "$app/data/attachments/inbox/Annika-mail"
+            others="$(owned)"
+            sed -i "$slip" "$app/compose.yaml"
+            case "$what" in
+                "a new image") name_image backend-go ;;
+                "a new frontend") publish frontend-two frontend ;;
+                "a stopped backend") name_image backend-go; docker stop "$run-backend" >/dev/null ;;
+            esac
+            before=$(container backend '{{.Id}}')
+            if [ "$what" = --force ]; then update "" --force; else update; fi
+            same "$slip, $what: exit code" "$code" 1
+            says "names other data"
+            same "the backend's container is the same" "$(container backend '{{.Id}}')" "$before"
+            untouched
+        done
+    done
+}
+
+first_installation() { # no container and no database: nothing to compare with
+    set_up go backend-go
+    update
+    same "exit code" "$code" 0
+    says "No database to back up yet"
+    same "the app answers" "$(people)" ""
+    # Containers gone and a slip in compose.yaml: receipts without their database
+    set_up python backend
+    mkdir -p "$app/data/attachments"
+    echo "a receipt" > "$app/data/attachments/a-receipt"
+    age "3 hours" "$app/data/attachments/a-receipt"
+    sed -i 's|data/budget.db|data/buget.db|' "$app/compose.yaml"
+    update
+    same "receipts without a database: exit code" "$code" 1
+    says "there are receipt files but no database"
+    same "nothing is started" "$(docker ps -aq --filter "label=com.docker.compose.project=$run" | wc -l)" 0
+    same "the receipt is there" "$(receipt a-receipt)" "a receipt"
+}
+
+compose_changed_after_a_cut() { # the slip comes between the power cut and the next run
+    local at
+    # Before the new version was made: the old containers are started as they are
+    start python backend
+    name_image backend-go
+    update "cut 1 compose up"
+    sed -i 's|data/budget.db|data/buget.db|' "$app/compose.yaml"
+    update
+    same "exit code" "$code" 1
+    says "names other data"
+    backend_is python
+    same "people" "$(people)" "Annika"
+    untouched
+    # In the undo: the database is not put back through such a file
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update "cut 1 docker tag sha256.*latest"
+    sed -i 's|data/budget.db|data/buget.db|' "$app/compose.yaml"
+    update
+    same "in the undo: exit code" "$code" 1
+    says "THE UNDO STOPPED"
+    says "names other data"
+    same "the database is not changed" "$(people_stored)" "Kaputt"
+    sed -i 's|data/buget.db|data/budget.db|' "$app/compose.yaml"
+    update
+    same "put right: exit code" "$code" 1
+    says "rolled back to the previous version, which is healthy"
+    same "people" "$(people)" "Annika"
+    untouched
+    nothing_left
+}
+
+deleted_by_the_new_version() { # a booked receipt, the waiting mails with their folder, a changed file: all come back
+    local before snapshot
+    start python backend
+    echo "as it was" > "$app/data/attachments/changed"
+    chmod 640 "$app/data/attachments/inbox/Annika-mail"
+    chmod 750 "$app/data/attachments/inbox"
+    mkdir "$app/data/attachments/inbox/@eaDir"
+    echo "the NAS's own" > "$app/data/attachments/inbox/@eaDir/thumb"
+    others="$(owned)"
+    before=$(listing "$app/data/attachments")
+    publish go-delete backend-go
+    name_image backend-go
+    update
+    same "exit code" "$code" 1
+    says "rolled back to the previous version, which is healthy"
+    says "Put back"
+    same "every receipt file and folder as before" "$(listing "$app/data/attachments")" "$before"
+    untouched
+    same "the snapshot is kept under a name of its own" "$(snapshots 'undone-before-*')" 1
+    snapshot=$(the_snapshot 'undone-before-*')
+    says "$snapshot"
+    same "with what was there before" "$(listing "$snapshot")" "$before"
+    same "what the new version had written is copied away" "$(cat "$app"/db-backups/undone-files-*/changed)" "written by the new version"
+    same "the NAS's folders are not copied" "$(find "$app"/db-backups/undone-files-* -name thumb | wc -l)" 0
+}
+
+unbooked_receipt_and_the_sweep() { # uploaded before the backup, deleted by the old version's sweep after the undo
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    cat > "$tmp/late-write" <<EOF
+#!/usr/bin/env bash
+echo "uploaded, not booked yet" > "$app/data/attachments/unbooked"
+python3 -I -c '
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1], timeout=20)
+db.execute("INSERT INTO attachments (id, filename, content_type, size, sha256, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+           ("unbooked", "beleg.jpg", "image/jpeg", 1, "u", "2026-01-01 00:00:00.000000"))
+db.commit()
+' "$app/data/budget.db"
+EOF
+    update late-write
+    same "exit code" "$code" 1
+    same "the old version's sweep has deleted it" "$(receipt unbooked)" "(gone)"
+    same "the snapshot still has it" "$(cat "$(the_snapshot 'undone-before-*')/unbooked")" "uploaded, not booked yet"
+    printf '#!/usr/bin/env bash\n"%s/add-person" Late && exec "%s/add-receipt" Late\n' "$tmp" "$tmp" > "$tmp/late-write"
+}
+
+power_cut_around_the_snapshot() { # while it is made, before it has its name, while files are put back
+    local at before
+    for at in "1 cp -al " "1 mv .*\.files\.partial"; do
+        start python backend
+        name_image backend-go
+        update "cut $at"
+        same "cut at \"$at\": exit code" "$code" 137
+        same "no snapshot that looks finished" "$(snapshots)" 0
+        update
+        same "the next night: exit code" "$code" 0
+        backend_is go
+        same "one snapshot" "$(snapshots)" 1
+        same "nothing partial is left" "$(partials)" 0
+        untouched
+    done
+    for at in "1 ln -f " "2 ln -f "; do
+        start python backend
+        before=$(listing "$app/data/attachments")
+        publish go-delete backend-go
+        name_image backend-go
+        update "cut $at"
+        same "cut at \"$at\": exit code" "$code" 137
+        same "the database is not changed yet" "$(people_stored)" "Kaputt"
+        update
+        same "the next night: exit code" "$code" 1
+        says "rolled back to the previous version, which is healthy"
+        same "every receipt file and folder as before" "$(listing "$app/data/attachments")" "$before"
+        same "people" "$(people)" "Annika"
+        nothing_left
+    done
+}
+
+snapshot_without_links() { # a copy where there are no hard links; neither: nothing is updated
+    local snapshot
+    start python backend
+    name_image backend-go
+    update no-links
+    same "exit code" "$code" 0
+    snapshot=$(the_snapshot 'budget-*.files')
+    same "a copy" "$(listing "$snapshot")" "$(listing "$app/data/attachments")"
+    same "not a link" "$([ "$snapshot/Annika-receipt" -ef "$app/data/attachments/Annika-receipt" ] || echo yes)" yes
+    start python backend
+    name_image backend-go
+    echo "no-snapshot" > "$tmp/fault"
+    # Both refused
+    sed -i 's/^    no-links:"cp -al "\*)/    no-links:"cp -al "*|no-snapshot:"cp -al "*)/' "$bin/cp"
+    update no-snapshot
+    same "neither: exit code" "$code" 1
+    says "not updating"
+    says "the app was stopped and is started again"
+    backend_is python
+    same "no snapshot, no partial one" "$(snapshots) $(partials)" "0 0"
+    same "people" "$(people)" "Annika"
+    untouched
+}
+
+snapshot_gone() { # without it the undo can't tell what to bring back: it stops
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update "cut 1 compose restart"
+    command rm -rf "$app"/db-backups/budget-*.files
+    update
+    same "exit code" "$code" 1
+    says "THE UNDO STOPPED: the snapshot of the receipts"
+    same "the database is not changed" "$(people_stored)" "Kaputt"
+}
+
+missing_after_a_healthy_update() { # a new version that deletes receipts and is healthy: a few are told, many make a mail
+    start python backend
+    more_receipts 8
+    publish go-tidy backend-go
+    name_image backend-go
+    update
+    same "one deleted: exit code" "$code" 0
+    says "1 receipt files from before the update are gone"
+    start python backend
+    more_receipts 8
+    publish go-purge backend-go
+    name_image backend-go
+    update
+    same "eight deleted: exit code" "$code" 1
+    says "8 receipt files from before the update are gone"
+    same "the new version runs" "$(container backend '{{.Image}}')" "$(image_id "$run/go-purge")"
+    same "the snapshot is kept for good" "$(cat "$(the_snapshot 'kept-files-*')/old-8")" "old receipt 8"
+    says "$(the_snapshot 'kept-files-*')"
+    nothing_left
+}
+
+docker_goes_away() { # as when the NAS restarts Docker: nothing is claimed, and the next run finishes it
+    start python backend
+    name_image backend-go
+    update "gone-after compose restart frontend"
+    same "exit code" "$code" 1
+    says "Docker doesn't answer"
+    same "doesn't give up" "$(find "$app/db-backups" -name 'UNDO-FAILED.txt' | wc -l)" 0
+    same "nor claims that the backend is stopped" "$(grep -c 'backend is stopped\|ROLLBACK FAILED' "$tmp/output")" 0
+    update
+    same "the next night: exit code" "$code" 0
+    says "the update had succeeded"
+    backend_is go
+    same "people" "$(people)" "Annika"
+    untouched
+    nothing_left
+    # In the undo
+    local at
+    for at in "compose stop backend" "compose run .*family-budget restore"; do
+        start python backend
+        publish go-rename backend-go
+        name_image backend-go
+        update "gone-at $at"
+        same "gone at \"$at\": exit code" "$code" 1
+        says "Docker doesn't answer"
+        same "doesn't give up" "$(find "$app/db-backups" -name 'UNDO-FAILED.txt' | wc -l)" 0
+        update
+        same "the next night: exit code" "$code" 1
+        says "rolled back to the previous version, which is healthy"
+        same "people" "$(people)" "Annika"
+        untouched
+        nothing_left
+    done
+}
+
+started_by_hand() { # after the script had stopped it: a healthy one is never restored over
+    local how
+    for how in running "stopped again"; do
+        start python backend
+        publish go-rename backend-go
+        name_image backend-go
+        update "cut 1 docker tag sha256.*latest"
+        publish python backend-go    # at the tag it was cut just before it
+        compose up -d >/dev/null 2>&1
+        compose restart frontend >/dev/null 2>&1
+        same "$how: started by hand" "$(people)" "Kaputt"
+        "$tmp/add-person" Later
+        [ "$how" = running ] || docker stop "$run-backend" >/dev/null
+        update
+        same "the next night: exit code" "$code" 1
+        says "was started since then and is healthy"
+        says "Nothing is restored"
+        says "the version from before"
+        says "$(find "$app/db-backups" -maxdepth 1 -name 'budget-*.gz')"
+        same "what was entered stays" "$(people)" "Kaputt Later"
+        nothing_left
+    done
+}
+
+same_second_copies() { # two undos' copies with one stamp: neither goes over the other
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update same-second
+    publish go-rename backend-go
+    command rm "$app/data/attachments/go-new" "$app/data/attachments/inbox/go-mail"    # taken in anew
+    update same-second --force
+    same "two copies of the database" "$(find "$app/db-backups" -maxdepth 1 -name 'undone-20260101-101010*.gz' | wc -l)" 2
+    same "two folders of receipt files" "$(find "$app/db-backups" -maxdepth 1 -name 'undone-files-20260101-101010*' | wc -l)" 2
+}
+
+nas_folder_in_the_copy() {
+    start python backend
+    publish go-rename backend-go
+    name_image backend-go
+    update eadir
+    same "exit code" "$code" 1
+    says "rolled back to the previous version, which is healthy"
 }
 
 receipts_cannot_be_copied() { # then the database must not be touched; the next run, with the cause gone, finishes it
@@ -842,20 +1292,18 @@ cut_off_and_stopped_later() { # healthy for a day, then the NAS stops it: a day'
     nothing_left
 }
 
-cut_off_while_undoing() { # then someone starts the app by hand: the old version runs on the changed database
+cut_off_while_undoing() { # then someone starts the app by hand, and it is not healthy: the undo goes on
     local at
     for at in "1 docker tag sha256.*latest" "1 compose run .*family-budget restore"; do
         start python backend
         publish go-rename backend-go
         name_image backend-go
         update "cut $at"
-        publish python backend-go    # at the tag it was cut just before it
+        publish go-rename backend-go    # the broken one again
         compose up -d >/dev/null 2>&1
-        compose restart frontend >/dev/null 2>&1
-        same "cut at \"$at\", started by hand: people" "$(people)" "Kaputt"
         "$tmp/add-person" Later
         update
-        same "the next night: exit code" "$code" 1
+        same "cut at \"$at\", the next night: exit code" "$code" 1
         same "the copy is on the disk before anything is overwritten" "$(synced_before_restore)" yes
         same "copies: one of each run" "$(find "$app/db-backups" -maxdepth 1 -name 'undone-*.gz' | wc -l)" 2
         says "the newest is $(copies)"
@@ -983,7 +1431,9 @@ RUN apk add -q bash
 EOF
     printf '%s\n' 'night() { HEALTH_TIMEOUT=20 bash "$1/nas-update.sh"; echo "night $2: exit code $?, $(docker inspect -f '\''{{.Id}} {{.State.StartedAt}} {{.RestartCount}}'\'' "$3")"; }' "$nights" > "$tmp/nights"
     : > "$tmp/calls"
-    docker run --rm --name "$run-script" --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)" \
+    local as=(--user "$(id -u):$(id -g)" --group-add "$(stat -c %g /var/run/docker.sock)")
+    [ -z "${as_root:-}" ] || as=()
+    docker run --rm --name "$run-script" "${as[@]}" \
         -e HOME=/tmp -v /var/run/docker.sock:/var/run/docker.sock -v "$tmp:$tmp" \
         -e "PATH=$tmp/bin-in-container:/usr/local/bin:/usr/bin:/bin" "$@" \
         --entrypoint bash "$run/script" "$tmp/nights" "$app" "$run-backend" "$tmp" </dev/null >"$tmp/output" 2>&1 || true
@@ -1004,6 +1454,20 @@ busybox_tools() { # the undo and the way there with the tools a NAS has
     note_new go-new inbox/go-mail
     copies_are_whole
     untouched
+}
+
+busybox_as_root() { # as on the NAS: the folders that come back are the app's user's, not root's
+    local before
+    start python backend
+    before=$(listing "$app/data/attachments")
+    publish go-delete backend-go
+    name_image backend-go
+    as_root=yes in_busybox 'night "$1" 1 "$2"'
+    # What root has made, for this test to read
+    docker run --rm -v "$app:/app" --entrypoint chown "$run/script" -R "$(id -u):$(id -g)" /app/db-backups /app/logs
+    says "rolled back to the previous version, which is healthy"
+    same "every receipt file and folder as before, inbox/ too" "$(listing "$app/data/attachments")" "$before"
+    same "people" "$(people)" "Annika"
 }
 
 full_disk() { # db-backups and logs are disks of 128 KB, in a container, as only root may mount them here
@@ -1094,6 +1558,18 @@ image_not_there() { # a name no pull brought (a package that isn't public): noth
     same "people" "$(people)" "Annika"
 }
 
+compose_file_with_a_mistake_after_a_cut() { # the app that was stopped runs again all the same
+    start python backend
+    name_image backend-go
+    update "cut 1 docker stop"
+    docker stop "$run-backend" "$run-frontend" >/dev/null
+    sed -i 's/^    restart: unless-stopped/   restart unless-stopped/' "$app/compose.yaml"
+    update
+    same "exit code" "$code" 1
+    says "compose.yaml"
+    same "the app runs" "$(people)" "Annika"
+}
+
 compose_file_with_a_mistake() {
     local before
     start python backend
@@ -1112,7 +1588,7 @@ two_at_once() {
     (
         until grep -q "Stopping the backend" "$app/logs/update.log" 2>/dev/null; do sleep 0.1; done
         code=0
-        PATH="$bin:$PATH" bash "$app/nas-update.sh" </dev/null >"$tmp/second" 2>&1 || code=$?
+        PATH="$bin:$PATH" setsid -w bash "$app/nas-update.sh" </dev/null >"$tmp/second" 2>&1 || code=$?
         echo "exit code $code" >> "$tmp/second"
     ) &
     local second=$!
@@ -1241,7 +1717,11 @@ all="help_text wanted_images python_to_go python_to_broken_go python_to_wrecking
     cut_off_after_the_restore cut_off_but_healthy cut_off_without_the_backup cut_off_and_stopped_later
     cut_off_while_undoing copy_of_a_damaged_database no_copy_of_the_database cut_off_frontend_update marker_that_stays
     backend_that_does_not_stop busybox_tools full_disk broken_frontend app_down_and_no_update no_containers
-    image_not_there compose_file_with_a_mistake two_at_once stale_lock only_the_frontend"
+    image_not_there compose_file_with_a_mistake two_at_once stale_lock only_the_frontend gave_up_before_the_old_version_started
+    before_the_switch wrong_compose first_installation compose_changed_after_a_cut deleted_by_the_new_version
+    unbooked_receipt_and_the_sweep power_cut_around_the_snapshot snapshot_without_links snapshot_gone
+    missing_after_a_healthy_update docker_goes_away started_by_hand same_second_copies nas_folder_in_the_copy
+    compose_file_with_a_mistake_after_a_cut busybox_as_root"
 # shellcheck disable=SC2046  # names, split on purpose
 [ $# -gt 0 ] || set -- $(tr -s ' \n' '\n' <<<"$all" | awk -v part="${PART:-1/1}" 'BEGIN { split(part, p, "/") } NR % p[2] == p[1] % p[2]')
 for name in "$@"; do
