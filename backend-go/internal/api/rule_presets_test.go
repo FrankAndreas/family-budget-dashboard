@@ -1,8 +1,7 @@
 package api_test
 
 // tests/test_rule_presets.py: suggested import rules for Swiss shops, and the categories Sport and Communication.
-// test_new_database_gets_presets is in package seed, test_new_categories_in_both_languages in categories_test.go
-// (task 4).
+// test_new_database_gets_presets is in package seed, test_new_categories_in_both_languages in categories_test.go.
 
 import (
 	"slices"

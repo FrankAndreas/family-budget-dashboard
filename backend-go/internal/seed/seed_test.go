@@ -134,7 +134,7 @@ func addPresets(t *testing.T, conn *sql.DB) (added seed.Added) {
 	return added
 }
 
-// AddPresets as the Python tests of the button see it (test_rule_presets.py; its route comes with task 11).
+// AddPresets as the Python tests of the button see it (test_rule_presets.py).
 func TestAddPresets(t *testing.T) {
 	conn := open(t)
 	newDatabase(t, conn, i18n.EN)

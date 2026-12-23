@@ -115,7 +115,7 @@ func TestCardLinesPythonFailsOn(t *testing.T) {
 	}
 }
 
-// Task 3 left this: the bank writes apostrophes between the thousands, which Decimal doesn't take.
+// The bank writes apostrophes between the thousands, which Decimal doesn't take.
 func TestApostrophesAreNoPartOfANumber(t *testing.T) {
 	for given, want := range map[string]string{
 		"1'234.50": "1234.50", "-12’000": "-12000.00", "1'000’000.005": "1000000.00", "0'.5": "0.50",

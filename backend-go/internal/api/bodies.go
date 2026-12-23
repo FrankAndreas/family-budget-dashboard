@@ -26,8 +26,9 @@ const unknownKey = "?"
 // the body is validated and decoded, so both see the same. Python ignores such keys, and so does this backend. Go's JSON
 // would take "Name" for "name" (and "ſ" for "s"), and Huma refuses unknown and repeated keys.
 //
-// A body that isn't said to be JSON, or isn't UTF-8, counts as none, and so is a 422, as in Python. Huma would take one
-// without a type for JSON, and Go's JSON puts other characters in place of what isn't UTF-8.
+// A body that isn't said to be JSON, or isn't UTF-8, counts as none, and so is a 422. Python too answers 422 to one that
+// isn't said to be JSON, but 400 to one that isn't UTF-8. Huma would take one without a type for JSON, and Go's JSON puts
+// other characters in place of what isn't UTF-8.
 func (s *server) onlyKnownKeys(ctx huma.Context, next func(huma.Context)) {
 	if schema := bodySchema(ctx.Operation()); schema != nil {
 		r, _ := humago.Unwrap(ctx)
