@@ -114,6 +114,13 @@ delete_receipts() {
     [ ! -e "$receipts/changed" ] || { rm "$receipts/changed"; echo "written by the new version" > "$receipts/changed"; }
     mkdir -p "$receipts/@eaDir" && echo "a thumbnail of the NAS" > "$receipts/@eaDir/thumb"
 }
+# Links in the places of what was there, which lead out of the data folder as seen from the NAS
+plant_links() {
+    rm -rf "$receipts/Annika-receipt" "$receipts/inbox" "$receipts/changed"
+    ln -s ../../outside-file "$receipts/Annika-receipt"
+    ln -s ../../outside-folder "$receipts/inbox"
+    ln -s ../../outside-file "$receipts/changed.partial"
+}
 case "$1" in
     rename) take_receipts; change 's/Annika/Kaputt/g'; exec family-budget serve --port 8009 ;;
     delete) delete_receipts; change 's/Annika/Kaputt/g'; exec family-budget serve --port 8009 ;;
@@ -122,9 +129,12 @@ case "$1" in
     big) head -c 400000 /dev/urandom > "$receipts/go-big"; take_receipts; change 's/Annika/Kaputt/g'; exec family-budget serve --port 8009 ;;
     wreck) take_receipts; change '$_ = "x" x length'; exec sleep 600 ;;
     crash) exit 1 ;;
+    link) plant_links; change 's/Annika/Kaputt/g'; exec family-budget serve --port 8009 ;;
+    linkfolder) mv "$receipts" "$receipts-away"; ln -s ../outside-folder "$receipts"; change 's/Annika/Kaputt/g'
+        exec family-budget serve --port 8009 ;;
 esac
 EOF
-for how in rename big delete tidy purge wreck crash; do
+for how in rename big delete tidy purge wreck crash link linkfolder; do
     docker build -q -t "$run/go-$how" -f - "$tmp/broken" >/dev/null <<EOF
 FROM $run/go
 COPY broken.sh /broken.sh
@@ -235,6 +245,7 @@ case "$fault:$tool $*" in
     eadir:"cp "*.undone-files.partial*) copy="${@: -1}"; mkdir -p "${copy%/*}/@eaDir" && echo thumb > "${copy%/*}/@eaDir/thumb" ;;
     # No hard links, as between two shared folders; and no copy either
     no-links:"cp -al "*) echo "made to fail" >&2; exit 1 ;;
+    no-ln:"ln -f "*) echo "made to fail" >&2; exit 1 ;;
     no-snapshot:"cp -a"*.files.partial*) echo "made to fail" >&2; exit 1 ;;
 esac
 exec "$tool" "$@"
@@ -442,6 +453,30 @@ synced_before_restore() { # a sync between the last copy made and the first step
 }
 nothing_left() { same "no update is still open" "$(find "$app/db-backups" -maxdepth 1 -name '*.txt' | wc -l)" 0; }
 backups() { find "$app/db-backups" -maxdepth 1 -name 'budget-*.gz' | wc -l; }
+
+# What a link in the data folder may lead to on the NAS: a file and a folder outside it, with names as in the receipts
+outside() { # makes them; their state is left in $outside_was
+    mkdir -p "$app/outside-folder"
+    echo "outside: a file" > "$app/outside-file"
+    echo "outside: in the folder" > "$app/outside-folder/Annika-mail"
+    chmod 604 "$app/outside-file" "$app/outside-folder/Annika-mail"
+    chmod 705 "$app/outside-folder"
+    outside_was=$(outside_state)
+    # Read long ago, so that reading them again shows
+    touch -a -d "30 days ago" "$app/outside-file" "$app/outside-folder/Annika-mail"
+    outside_read=$(outside_times)
+}
+outside_times() { stat -c %X "$app/outside-file" "$app/outside-folder/Annika-mail" | paste -sd ' '; }
+outside_state() {
+    stat -c '%n %u:%g %a' "$app/outside-file" "$app/outside-folder"
+    listing "$app/outside-folder"
+    cat "$app/outside-file"
+}
+outside_is_left_alone() {
+    same "what is outside isn't read" "$(outside_times)" "$outside_read"    # before this test reads it itself
+    same "nor changed" "$(outside_state)" "$outside_was"
+    same "nor copied" "$(grep -rl "outside: " "$app/db-backups" | wc -l)" 0
+}
 
 # --- the cases -------------------------------------------------------------------------------------------------------
 
@@ -762,7 +797,7 @@ gave_up_before_the_old_version_started() { # the new version's container is stil
 
 # The script that is on the NAS today. Where its commit isn't there (a shallow clone), a stand-in for what it does
 # without a new image: no backup
-todays_script() { git -C "$root" show 6d0ab4f:scripts/nas-update.sh 2>/dev/null || echo 'exit 0'; }
+todays_script() { git -C "$root" show e83f423:scripts/nas-update.sh 2>/dev/null || echo 'exit 0'; }
 
 before_the_switch() { # README_DOCKER.md, "Trying the Go backend": the copies to keep from before Go
     local commands step n
@@ -902,6 +937,72 @@ deleted_by_the_new_version() { # a booked receipt, the waiting mails with their 
     same "with what was there before" "$(listing "$snapshot")" "$before"
     same "what the new version had written is copied away" "$(cat "$app"/db-backups/undone-files-*/changed)" "written by the new version"
     same "the NAS's folders are not copied" "$(find "$app"/db-backups/undone-files-* -name thumb | wc -l)" 0
+}
+
+links_in_the_receipts_folder() { # the script runs as root on the NAS, and the app may write there: it follows none
+    local before how
+    # "no-ln": no hard link can be made, so files come back by a copy beside them
+    for how in "" no-ln root; do
+        start python backend
+        echo "as it was" > "$app/data/attachments/changed"
+        before=$(listing "$app/data/attachments")
+        outside
+        publish go-link backend-go
+        name_image backend-go
+        if [ "$how" = root ]; then
+            as_root=yes in_busybox 'night "$1" 1 "$2"'
+            docker run --rm -v "$app:/app" --entrypoint chown "$run/script" -R "$(id -u):$(id -g)" /app/db-backups /app/logs
+        else
+            update "$how"
+        fi
+        outside_is_left_alone
+        says "rolled back to the previous version, which is healthy"
+        rm -f "$app/data/attachments/changed.partial"
+        same "${how:-as usual}: every receipt file and folder as before" "$(listing "$app/data/attachments")" "$before"
+        same "no link is left in their places" "$(find "$app/data/attachments" -type l | wc -l)" 0
+        untouched
+    done
+    # Links that were there before the update stay links, also in the snapshot; nothing behind them is copied
+    start python backend
+    outside
+    ln -s ../../outside-file "$app/data/attachments/link-to-a-file"
+    ln -s ../../outside-folder "$app/data/attachments/link-to-a-folder"
+    name_image backend-go
+    update
+    outside_is_left_alone
+    same "an update with them: exit code" "$code" 0
+    same "they are links in the snapshot" "$(find "$(the_snapshot 'budget-*.files')" -type l | wc -l)" 2
+    untouched
+}
+
+the_receipts_folder_is_a_link() { # then nothing is copied, put back or changed there
+    start python backend
+    outside
+    publish go-linkfolder backend-go
+    name_image backend-go
+    update
+    outside_is_left_alone
+    same "exit code" "$code" 1
+    says "THE UNDO STOPPED: the receipt folder is reached through a link"
+    same "the database is not changed" "$(people_stored)" "Kaputt"
+    command rm "$app/data/attachments"
+    command mv "$app/data/attachments-away" "$app/data/attachments"
+    update
+    says "rolled back to the previous version, which is healthy"
+    untouched
+    # Already before an update: nothing is updated
+    start python backend
+    outside
+    command mv "$app/data/attachments" "$app/data/attachments-away"
+    ln -s attachments-away "$app/data/attachments"
+    name_image backend-go
+    update
+    outside_is_left_alone
+    same "a link before the update: exit code" "$code" 1
+    says "the receipt folder is reached through a link"
+    says "not updating"
+    backend_is python
+    same "no snapshot" "$(snapshots)" 0
 }
 
 unbooked_receipt_and_the_sweep() { # uploaded before the backup, deleted by the old version's sweep after the undo
@@ -1076,6 +1177,7 @@ started_by_hand() { # after the script had stopped it: a healthy one is never re
     start python backend
     publish go-rename backend-go
     name_image backend-go
+    publish frontend-two frontend    # a new one in the same update
     update "cut 1 docker tag sha256.*latest"
     publish python backend-go
     compose up -d >/dev/null 2>&1
@@ -1084,6 +1186,8 @@ started_by_hand() { # after the script had stopped it: a healthy one is never re
     update
     same "no frontend: exit code" "$code" 1
     says "the backend works, the frontend doesn't"
+    same "the frontend's name is the old one's again, for the command in the message" \
+        "$(image_id "$run/frontend:latest")" "$(image_id "$run/frontend-one")"
     same "what was entered stays" "$(people_stored)" "Kaputt Later"
     same "the update stays open" "$(find "$app/db-backups" -maxdepth 1 -name 'UPDATE-UNDOING.txt' | wc -l)" 1
     compose up -d --no-deps frontend >/dev/null 2>&1
@@ -1763,7 +1867,7 @@ all="help_text wanted_images python_to_go python_to_broken_go python_to_wrecking
     before_the_switch wrong_compose first_installation compose_changed_after_a_cut deleted_by_the_new_version
     unbooked_receipt_and_the_sweep power_cut_around_the_snapshot snapshot_without_links snapshot_gone
     missing_after_a_healthy_update docker_goes_away started_by_hand same_second_copies nas_folder_in_the_copy
-    compose_file_with_a_mistake_after_a_cut busybox_as_root"
+    compose_file_with_a_mistake_after_a_cut busybox_as_root links_in_the_receipts_folder the_receipts_folder_is_a_link"
 # shellcheck disable=SC2046  # names, split on purpose
 [ $# -gt 0 ] || set -- $(tr -s ' \n' '\n' <<<"$all" | awk -v part="${PART:-1/1}" 'BEGIN { split(part, p, "/") } NR % p[2] == p[1] % p[2]')
 for name in "$@"; do
