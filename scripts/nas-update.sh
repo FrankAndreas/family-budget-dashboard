@@ -719,6 +719,11 @@ start_if_stopped() {
     start_app
 }
 
+# The name in the compose file back to the image that a container runs
+give_name_back() { # <container> <image in the compose file>
+    [ -z "$1" ] || docker tag "$(docker inspect -f '{{.Image}}' "$1")" "$2" 2>>"$LOG_FILE" || log "FAILED: $2 can't be given back to the version that runs: don't run docker-compose up"
+}
+
 # Ends a run that has changed nothing. The app must be there all the same, also if it was down before (a power cut)
 not_updating() {
     local note="the app runs as before"
@@ -874,6 +879,8 @@ leave_as_it_is() {
     [ "$(docker inspect -f '{{.Image}}' "$backend_cid")" != "$old_backend" ] || version="the version from before"
     find_copies
     keeping="Backup from before the update: $backup. ${copies:+$(about_copies). }"
+    # What the new version deleted is not put back, so the snapshot must not age out
+    ! keep_snapshot 2>>"$LOG_FILE" || keeping="$keeping The receipt files as they were before the update: $snapshot."
     update_is_over
     [ "$version" != "the new version" ] || rm -f "$REFUSED"
     fail "An update was cut off while it was being undone. The backend was started since then and is healthy. Nothing is restored, so what was entered since stays. Running now: $version ($(docker inspect -f '{{.Config.Image}}' "$backend_cid")). $keeping"
@@ -916,7 +923,9 @@ finish_cut_off_update() {
         why="An update was cut off while it was being undone"
         if started_since_the_stop; then
             start_app
-            if wait_healthy; then leave_as_it_is; fi
+            ! wait_healthy || leave_as_it_is
+            # Only the backend's own health says whether it may have been used
+            ! backend_answers || fail "$why. It was started since then: the backend works, the frontend doesn't ($status). Nothing is restored. Start the frontend (sudo docker-compose up -d --no-deps frontend), then run nas-update.sh again"
         fi
     else
         read_marker "$STARTED"
@@ -1094,6 +1103,9 @@ if [ -z "$changed" ] && [ "$FORCE" -eq 0 ]; then
 fi
 if [ -n "$changed" ] && [ "$FORCE" -eq 0 ] \
     && [ "$(image_id "$backend_image") $(image_id "$frontend_image")" = "$(cat "$REFUSED" 2>/dev/null)" ]; then
+    # The pull has given the names to the refused images: "docker-compose up -d" must not install them
+    give_name_back "$backend_cid" "$backend_image"
+    give_name_back "$frontend_cid" "$frontend_image"
     not_updating "this version (new:$changed) was tried before and undone, so it isn't tried again until another is published, or with nas-update.sh --force"
 fi
 # Before anything is stopped or made anew: the backend to come must have the data that the present one has
