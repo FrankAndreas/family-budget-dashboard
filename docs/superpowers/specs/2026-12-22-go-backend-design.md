@@ -203,7 +203,7 @@ and the sessions). ° marks what was checked only by reading code, by tests or b
 
 - **Requests are read strictly:** no `"5"` or `5.0` for a whole number, no `1` for true, no number as a booking date, no
   day with a time where a day is asked (wishes), no `" 1"` as a total. The frontend never sends these. Texts of a 422
-  differ; its status doesn't.
+  differ; its status doesn't (except a split's percentage sent as text: 422, Python 400).
 - **`null` in a change means "not said":** person, category, tag, account and budget settings and a booking's date
   (privacy and a booking's category°). Python answered 500, or stored an empty value that broke later answers. A new
   account with `"type": null` becomes a bank account (Python: 422).

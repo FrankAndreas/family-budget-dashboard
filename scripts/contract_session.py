@@ -27,6 +27,7 @@ import time
 import zlib
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from contract_stack import INBOUND, ROOT, UUID, Compare, Stack, certificate, copy_data, fakes
 
@@ -42,9 +43,12 @@ MIGROS_HEADER = "Datum;Zeit;Filiale;Kassennummer;Transaktionsnummer;Artikel;Meng
 
 # --- days -------------------------------------------------------------------------------------------------------------
 
-# The session's days are written as of October 2026 and moved so that October is this month: reports, budgets and "my
-# costs" then always have something to show, and what was before stays before.
-MOVE = (date.today().year - 2026) * 12 + date.today().month - 10
+# The session's days are written as of October 2026 and moved so that October is last month: every one of them is past,
+# whatever day the check runs on (no future day is taken for an archived investment), and what was before stays before.
+# This month's figures come from the bookings made without a date, which are today's (`bookings` makes several of each
+# kind). The backends' clocks and this machine's must agree; the months are Zurich's, as the app's are.
+TODAY = datetime.now(ZoneInfo("Europe/Zurich")).date()
+MOVE = (TODAY.year - 2026) * 12 + TODAY.month - 11
 
 
 def moved(year, month, day):
@@ -455,6 +459,14 @@ class Session(Compare):
         book("Lia", {"amount": 12.5, "category_id": dining, "description": "Kino"}, 200, lias)
         refund = book("Anna", {"amount": 7.3, "category_id": groceries, "refund": True, "date": D("2026-10-11")})["id"]
         book("Anna", {"amount": 50, "category_id": transfer}, 400)
+        # Today's, so this month's reports, budgets and "my costs" have something of each kind on every day
+        book("Anna", {"amount": 6400, "category_id": salary, "description": "Lohn heute"})
+        book("Anna", {"amount": 18.4, "category_id": groceries, "member_id": tim})
+        book("Anna", {"amount": 61.2, "category_id": groceries, "split_id": half})
+        book("Ben", {"amount": 23.7, "category_id": dining, "split_id": half}, 200, his)
+        book("Anna", {"amount": 3.15, "category_id": groceries, "refund": True})
+        book("Anna", {"items": [{"name": "Glocke", "amount": 12.9, "category_id": dining, "tag_ids": [self.ids["velo"]],
+                                 "person_id": tim}, {"name": "Brot", "amount": 4.1, "category_id": groceries}]})
 
         items = [
             {"name": "Velohelm", "amount": 79.9, "category_id": dining, "tag_ids": [self.ids["velo"]],
@@ -752,7 +764,7 @@ class Session(Compare):
         book(20, dining, D("2026-06-30T23:30:00Z"))
         book(5, salary, D("2026-04-04"))
         book(5, dining, D("2026-04-05"))
-        this = datetime.now(timezone.utc).strftime("%Y-%m")
+        this = datetime.now(ZoneInfo("Europe/Zurich")).strftime("%Y-%m")
         self.req("Anna", "GET", f"/accounts/{twint}/month-check", expect=200)
         self.req("Anna", "GET", f"/accounts/{mine}/month-check", expect=400)
         check = lambda month, expect: self.req("Anna", "POST", f"/accounts/{twint}/month-check/{month}", expect=expect)
