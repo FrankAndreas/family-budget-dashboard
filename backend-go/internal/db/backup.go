@@ -32,7 +32,7 @@ func Backup(url, dest string, out io.Writer) error {
 	defer os.RemoveAll(tmp)
 	copyPath := filepath.Join(tmp, "budget.db")
 
-	conn, err := sql.Open("sqlite3", "file:"+path+"?mode=ro&_busy_timeout=5000")
+	conn, err := sql.Open("sqlite3", fileURI(path)+"?mode=ro&_busy_timeout=5000")
 	if err != nil {
 		return fmt.Errorf("backup: %w", err)
 	}

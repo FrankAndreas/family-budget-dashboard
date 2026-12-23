@@ -1,7 +1,8 @@
 package api
 
 // Reading an upload's form as FastAPI does (python-multipart and Starlette): the field "file", of which the last
-// counts; of a file that is too big only one byte past the limit is kept; a part that didn't arrive whole is none.
+// counts; of a file that is too big only one byte past the limit is kept; a part that didn't arrive whole is none; at
+// most 1000 files and 1000 fields.
 
 import (
 	"bytes"
@@ -39,6 +40,9 @@ type uploadedFile struct {
 // maxField is Starlette's limit of a form's field that is no file.
 const maxField = 1024 * 1024
 
+// maxParts is Starlette's limit of a form's files, and of its fields that are no file.
+const maxParts = 1000
+
 func formRefused(kind, message string) error {
 	return &apierr.Error{Status: http.StatusUnprocessableEntity, Detail: []apierr.ValidationItem{
 		{Type: kind, Loc: []any{"body", "file"}, Msg: message},
@@ -47,7 +51,7 @@ func formRefused(kind, message string) error {
 
 func badForm(text string) error { return apierr.New(http.StatusBadRequest, text) }
 
-// readUpload reads the request's form. The file is kept in memory once. However it ends, the memory is given back a
+// readUpload reads the request's form. One file is kept in memory, the room for it reserved once. However it ends, the memory is given back a
 // moment after (also for the routes that use it next: an upload of any of them is large).
 func readUpload(r *http.Request, fields ...string) (file uploadedFile, err error) {
 	defer giveMemoryBack()
@@ -66,6 +70,10 @@ func readUpload(r *http.Request, fields ...string) (file uploadedFile, err error
 	// What the parts so far say of "file": nothing, a text, or a file
 	found, isFile := false, false
 	others := map[string]*string{}
+	// The last whole "file" stays in kept while the next one is read into spare
+	kept, spare := &bytes.Buffer{}, &bytes.Buffer{}
+	reserved := false
+	files, texts := 0, 0
 	for {
 		part, err := reader.NextRawPart()
 		if unfinished(err) {
@@ -80,19 +88,28 @@ func readUpload(r *http.Request, fields ...string) (file uploadedFile, err error
 			return file, badForm(`The Content-Disposition header field "name" must be provided.`)
 		}
 		filename, hasFile := options["filename"]
-		var data bytes.Buffer
+		if hasFile {
+			if files++; files > maxParts {
+				return file, badForm("Too many files. Maximum number of files is 1000.")
+			}
+		} else if texts++; texts > maxParts {
+			return file, badForm("Too many fields. Maximum number of fields is 1000.")
+		}
+		var text bytes.Buffer
 		switch {
 		case !hasFile:
-			_, err = data.ReadFrom(io.LimitReader(part, maxField+1))
-			if err == nil && data.Len() > maxField {
+			_, err = text.ReadFrom(io.LimitReader(part, maxField+1))
+			if err == nil && text.Len() > maxField {
 				return file, badForm("Part exceeded maximum size of 1024KB.")
 			}
 		case name == "file":
+			spare.Reset()
 			// Room for the whole file at once, if the request says how long it is
-			if n := r.ContentLength; n > 0 {
-				data.Grow(int(min(n, attachments.MaxBytes+1)) + bytes.MinRead)
+			if n := r.ContentLength; n > 0 && !reserved {
+				reserved = true
+				spare.Grow(int(min(n, attachments.MaxBytes+1)) + bytes.MinRead)
 			}
-			_, err = data.ReadFrom(io.LimitReader(part, attachments.MaxBytes+1))
+			_, err = spare.ReadFrom(io.LimitReader(part, attachments.MaxBytes+1))
 		}
 		if err == nil {
 			_, err = io.Copy(io.Discard, part)
@@ -105,13 +122,16 @@ func readUpload(r *http.Request, fields ...string) (file uploadedFile, err error
 		}
 		if name == "file" {
 			found, isFile = true, hasFile
-			file = uploadedFile{name: filename, data: data.Bytes()}
+			if hasFile {
+				kept, spare = spare, kept
+				file = uploadedFile{name: filename, data: kept.Bytes()}
+			}
 		}
 		if slices.Contains(fields, name) {
 			others[name] = nil
 			if !hasFile {
-				text := decoded(data.String())
-				others[name] = &text
+				value := decoded(text.String())
+				others[name] = &value
 			}
 		}
 	}
