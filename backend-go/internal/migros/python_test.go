@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/db/q"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/i18n"
 	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/migros"
+	"github.com/frankandreas/family-budget-dashboard/backend-go/internal/pyjson"
 )
 
 func table(t *testing.T, name string, into any) {
@@ -185,6 +187,36 @@ func rowsOf(t *testing.T, w *apitest.World, query string) []string {
 		t.Fatal(err)
 	}
 	return found
+}
+
+// Choices nested too deep fail and book nothing. Python does the same or refuses them, by the size of the machine's
+// stack, so this isn't in the tables.
+func TestChoicesNestedTooDeep(t *testing.T) {
+	var data struct {
+		Setup []string
+		Odd   []struct{ Text string }
+	}
+	table(t, "imports.json", &data)
+	w := apitest.New(t)
+	for _, statement := range data.Setup {
+		w.Exec(statement)
+	}
+	row, err := q.New(w.DB).UserByID(context.Background(), "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service, me := migros.Service{DB: w.DB}, auth.FromRow(row)
+	before := rowsOf(t, w, "SELECT id FROM transactions ORDER BY id")
+	text, choices := []byte(data.Odd[0].Text), strings.Repeat("[", 100_000)
+	if _, err := service.Preview(context.Background(), me, text, choices, false); !errors.Is(err, pyjson.ErrTooDeep) {
+		t.Errorf("preview: %v", err)
+	}
+	if _, err := service.Run(context.Background(), me, text, choices); !errors.Is(err, pyjson.ErrTooDeep) {
+		t.Errorf("import: %v", err)
+	}
+	if after := rowsOf(t, w, "SELECT id FROM transactions ORDER BY id"); !slices.Equal(before, after) {
+		t.Errorf("%q, before %q", after, before)
+	}
 }
 
 // Choices and files a person wouldn't send: refused, failing or taken as they are, as Python does.

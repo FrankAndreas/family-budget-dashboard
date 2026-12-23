@@ -2776,7 +2776,8 @@ def migros_imports():
             db.commit()
             yield db
 
-    # Choices and files a person wouldn't send: what is refused, what fails, what is taken as it is
+    # Choices and files a person wouldn't send: what is refused, what fails, what is taken as it is. Not here: choices
+    # nested 100,000 deep, which Python refuses or fails on by the size of the machine's stack
     key = "migros:12.09.2026:11:35:25:Filiale Muster:270:133"
     plain = "\n".join([migros_csv.HEADER, *first]) + "\n"
 
@@ -2788,7 +2789,7 @@ def migros_imports():
 
     odd = [(plain, choices) for choices in (
         "  ", "x", "[]", "5", "{", "\ufeff{}", '{"articles": null}', '{"receipts": []}', '{"articles": []}',
-        '{"articles": 0, "receipts": {}}', '{"other": 1}', "[" * 100000,
+        '{"articles": 0, "receipts": {}}', '{"other": 1}',
     )]
     odd += [(plain, json.dumps(choices)) for choices in (
         article(category_id="c5"), article(category_id=None), article(category_id=5), article(category_id=["c2"]),
