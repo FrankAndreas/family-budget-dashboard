@@ -76,6 +76,8 @@ Bookings come in by hand, or in bulk from bank and Migros exports through small 
   - `scripts/python-values.py`: the tables of Python's answers that the Go tests compare with (its header says how).
   - `scripts/contract-check.sh`: the same requests to both backends, comparing answers and stored rows.
 
+  The last two also need a Python with `backend/requirements.txt` and `tests/requirements.txt` (`PYTHON=…`, else `venv/`).
+
   A fix goes into both backends. CI notices a change of Python alone only where the tables hold it, as with its texts and
   many rules.
 - **Frontend:** `npm run lint`, `npm run type-check`, `npm run build` in `frontend/`.

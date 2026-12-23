@@ -522,7 +522,8 @@ Only you can do these steps (they need your GitHub account and the NAS):
    end `Update complete, backend healthy`. If it says `Up to date`, the file on the NAS wasn't changed. If it says
    `rolled back`, the old app runs again with your data: keep the log (`sudo cat logs/update.log`), change the image
    line back to `…/backend:latest`, do step 6 and stop there.
-6. **Turn both tasks on again**, however step 5 ended. *You see:* both ticked in **Task Scheduler**.
+6. **Turn both tasks on again**, however step 5 ended; only after `THE ROLLBACK FAILED TOO` do its own steps first (see
+   "Rolling back"). *You see:* both ticked in **Task Scheduler**.
 7. **Check the app:**
    - [ ] log in on a phone and on a computer; *you see:* the same balances as in your note
    - [ ] book something, and split a booking; *you see:* both in the list
