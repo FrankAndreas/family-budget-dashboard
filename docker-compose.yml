@@ -18,7 +18,7 @@ services:
       - ./data:/app/data          # SQLite database
     environment:
       - DATABASE_URL=sqlite:///./data/budget.db
-      # For the Go backend (image backend-go), where Go collects garbage early enough to stay small; Python ignores it
+      # Go collects garbage early enough to stay below this; the old Python backend ignores it
       - GOMEMLIMIT=64MiB
       # The login is the family hub's (FrankAndreas/family-hub): how this
       # backend reaches it (e.g. http://<NAS_IP>:8086), where browsers log in
@@ -45,7 +45,7 @@ services:
       - INBOUND_SECRET=${INBOUND_SECRET:-}
     restart: unless-stopped
     healthcheck:
-      # Fits both backends: the Go image has no Python, the Python one no "family-budget"
+      # Fits the old Python image, too (README_DOCKER.md, "The backend image is Go"): it has no "family-budget"
       test: [ "CMD-SHELL", "family-budget healthcheck 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1" ]
       interval: 30s
       timeout: 10s
