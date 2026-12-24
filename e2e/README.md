@@ -5,8 +5,7 @@ End-to-end tests with [Playwright](https://playwright.dev): a real browser again
 Playwright starts them itself (`playwright.config.ts`):
 - the family hub's backend on port 8120 (logins), from its Docker image (`HUB_IMAGE`, default
   `ghcr.io/frankandreas/family-hub/backend:latest`; `docker pull` it for a newer hub), with a fresh database in `e2e/.tmp/hub/` and the Admin PIN 1111;
-- the backend on port 8100, with a fresh SQLite database, logging in through that hub: the Python one (database in
-  `e2e/.tmp/`), or with `E2E_BACKEND=go` the Go one from a Docker image (below);
+- the backend on port 8100, from the Docker image you built, with a fresh SQLite database, logging in through that hub;
 - the frontend with Vite on port 3100, forwarding `/api` to the backend.
 
 A dev server on 8000/3000 and its data are never touched. Each test adds a parent of its own in the hub (with access
@@ -17,35 +16,24 @@ to the app's tile, key `budget`), so tests don't depend on each other; a browser
 Once:
 
 ```sh
-python3 -m venv .venv-e2e && .venv-e2e/bin/pip install -r backend/requirements.txt   # from the repository root
 cd frontend && npm ci && cd ..
 cd e2e && npm ci && npx playwright install chromium
 ```
 
-Then, in `e2e/`:
+Then, from the repository root (build the image again after each change in `backend/`):
 
 ```sh
-E2E_PYTHON=../.venv-e2e/bin/python npm test
+docker build -t family-budget-e2e backend
+cd e2e && npm test
 ```
 
-`E2E_PYTHON` is any Python 3.11+ with the backend's packages (default: `python3`).
-
-## Against the Go backend
-
-The same tests run against `backend-go/` while both backends exist (CI runs both). Build its image, from the
-repository root, and name it:
-
-```sh
-docker build -t family-budget-go-e2e backend-go
-cd e2e && E2E_BACKEND=go E2E_GO_IMAGE=family-budget-go-e2e E2E_PYTHON=../.venv-e2e/bin/python npm test
-```
+`E2E_BACKEND_IMAGE` names another image. The converters' test needs Python 3.11 or newer (`E2E_PYTHON`, default
+`python3`).
 
 The image is started as on the NAS with another user than its own (1031:100), reachable on this machine's 127.0.0.1
-only, with its data folder in memory, the same fake AI and no other settings of this machine; it reaches the hub as
-`host.docker.internal` (Linux: a firewall must let containers reach port 8120). Each run prints which backend answered
-and stops if it isn't the one `E2E_BACKEND` asks for. If a killed run has left the container, the next one says so:
-`docker rm -f budget-e2e-go`. Python stays needed for the
-converters' test. The image isn't rebuilt by the tests: build it again after a change in `backend-go/`.
+only, with its data folder in memory, a fake AI and no other settings of this machine; it reaches the hub as
+`host.docker.internal` (Linux: a firewall must let containers reach port 8120). If a killed run has left the container,
+the next one says so: `docker rm -f budget-e2e-backend`.
 
 ## Options
 

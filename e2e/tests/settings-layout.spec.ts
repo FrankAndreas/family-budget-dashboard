@@ -45,7 +45,8 @@ test('with a second parent the Common tab and the sharing rules appear', async (
     const errors = await login(page, parent);
 
     await tab(page, 'Common');
-    await expect(page.getByRole('heading', { name: 'Common budget' })).toBeVisible();
+    // With one parent, and until the people are loaded, it says "Common budget" instead
+    await expect(page.getByRole('heading', { name: 'Balance', exact: true })).toBeVisible();
     await tab(page, 'Settings');
     await expect(page.getByText('Privacy & Security')).toBeVisible();
     await expect(page.getByText('Bookkeeping · Common (shared costs and settling up) is visible to both parents')).toBeVisible();

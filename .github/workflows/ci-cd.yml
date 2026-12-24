@@ -26,69 +26,36 @@ env:
   IMAGE_PREFIX: frankandreas/family-budget-dashboard
 
 jobs:
-  # Backend Testing and Linting
-  backend-test:
-    name: Backend Tests & Linting
+  # The bank and Migros converters (tools/) and the smoke test: scripts of their own, which need Python
+  tools-test:
+    name: Converter Tests
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
-      
+
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          # The exact version the Go backend's tables are made with (below): patch releases can read odd input differently
-          python-version: '3.14.11'
-          cache: 'pip'
-      
-      - name: Install dependencies
-        run: |
-          cd backend
-          pip install -r requirements.txt
-          pip install pytest pytest-cov flake8 black mypy==2.4.0
-      
-      - name: Run Black (code formatting check)
-        run: |
-          cd backend
-          black --check app/ ../tools/
-      
-      - name: Run Flake8 (linting)
-        run: |
-          cd backend
-          flake8 app/ ../tools/ --max-line-length=120 --extend-ignore=E203,W503
-      
-      - name: Run MyPy (type checking)
-        run: |
-          cd backend
-          mypy app/ ../tools/ --ignore-missing-imports
-      
-      # The Go backend's tests compare with tables made from this code (backend-go/*/testdata): a change here that the
-      # tables hold (texts, many rules) fails. Not every rule is in them, so a fix still goes into both backends
-      - name: The Go backend's tables are Python's
-        run: |
-          python scripts/python-values.py
-          git diff --exit-code -- backend-go/internal
+          python-version: '3.14'
 
-      # The tests run the API in-process against a temporary SQLite database (see tests/conftest.py)
-      - name: Run pytest
+      - name: Install the tools
+        run: pip install pytest flake8 black mypy==2.4.0
+
+      - name: Check formatting, lint and types
         run: |
-          pip install -r tests/requirements.txt
-          pytest -n auto --cov=backend/app --cov-report=xml --cov-report=term
-      
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v7
-        with:
-          files: ./coverage.xml
-          flags: backend
-          name: backend-coverage
-        continue-on-error: true
+          black --check tools/ tests/
+          flake8 tools/ tests/ --max-line-length=120 --extend-ignore=E203,W503
+          mypy tools/
 
+      - name: Run the tests
+        run: pytest
 
-  # The Go backend (backend-go/): vet and tests run in the dev image, the same one scripts/go-dev.sh builds locally
+  # The backend: vet and tests run in the dev image, the same one scripts/go-dev.sh builds locally
   # (built with the GitHub Actions cache: a cold build takes several minutes)
-  backend-go-test:
-    name: Go backend tests
+  backend-test:
+    name: Backend Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -101,8 +68,8 @@ jobs:
       - name: Build the dev image
         uses: docker/build-push-action@v7
         with:
-          context: backend-go
-          file: backend-go/dev.Dockerfile
+          context: backend
+          file: backend/dev.Dockerfile
           tags: family-budget-go-dev
           load: true
           cache-from: type=gha,scope=go-dev
@@ -111,25 +78,21 @@ jobs:
       # As the runner's user, not root, who may read and write everything: some tests take rights away
       - name: Check formatting, vet and test
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src -w /src/backend-go \
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src -w /src/backend \
             -e HOME=/tmp -e GOCACHE=/tmp/go-build -e GOMODCACHE=/tmp/go-mod -e GOFLAGS=-buildvcs=false \
             family-budget-go-dev sh -c 'unformatted=$(gofmt -l .) && { [ -z "$unformatted" ] || { echo "gofmt: $unformatted"; false; }; } && go vet ./... && go test -race -timeout 20m ./...'
-
-      # Each Python test has its Go test, or a line in backend-go/parity-exceptions.txt saying why not
-      - name: Every Python test has a Go test
-        run: scripts/test-parity.sh
 
       # The generated query code is committed: it must be what sqlc (the version the dev image pins) makes of the
       # queries now. Untracked files count as a difference too
       - name: Check the generated queries
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src -w /src/backend-go -e HOME=/tmp \
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/src -w /src/backend -e HOME=/tmp \
             family-budget-go-dev sqlc generate
-          git add --intent-to-add backend-go/internal/db/q
-          git diff --exit-code -- backend-go/internal/db/q
+          git add --intent-to-add backend/internal/db/q
+          git diff --exit-code -- backend/internal/db/q
 
-  # The NAS's update script with real containers of both backends: switching in both directions, undoing a broken
-  # update, recovering from a power cut, keeping the receipt files, quiet nights (scripts/test-nas-update.sh, in three
+  # The NAS's update script with real containers: undoing a broken update, recovering from a power cut, keeping the
+  # receipt files, quiet nights, and switching from and to the last Python image (scripts/test-nas-update.sh, in three
   # parts)
   nas-update:
     name: Update script (${{ matrix.part }})
@@ -150,26 +113,26 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Build the Go backend's image
+      - name: Build the backend's image
         uses: docker/build-push-action@v7
         with:
-          context: backend-go
-          tags: family-budget-go-nas
+          context: backend
+          tags: family-budget-nas
           load: true
           cache-from: |
-            type=gha,scope=go-nas
-            type=gha,scope=backend-go-amd64
-          cache-to: type=gha,mode=max,scope=go-nas
+            type=gha,scope=nas
+            type=gha,scope=backend-amd64
+          cache-to: type=gha,mode=max,scope=nas
 
       - name: Test the update script
         run: scripts/test-nas-update.sh
         env:
           PART: ${{ matrix.part }}
-          GO_IMAGE: family-budget-go-nas
+          GO_IMAGE: family-budget-nas
 
-  # The NAS may run on arm64, where Go can do a*b+c in one step and round once: the amounts must still be Python's
-  backend-go-arm-test:
-    name: Go amounts on arm64
+  # The NAS may run on arm64, where Go can do a*b+c in one step and round once: the amounts must be the same
+  backend-arm-test:
+    name: Amounts on arm64
     runs-on: ubuntu-24.04-arm
 
     steps:
@@ -179,14 +142,13 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version-file: backend-go/go.mod
-          cache-dependency-path: backend-go/go.sum
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
 
       - name: Test money and finance
-        working-directory: backend-go
+        working-directory: backend
         run: go test ./internal/money ./internal/finance
 
-  # Frontend Testing and Linting
   worker-test:
     name: Email Worker Tests
     runs-on: ubuntu-latest
@@ -253,29 +215,20 @@ jobs:
           retention-days: 7
 
   # Browser tests: Playwright starts the backend (fresh SQLite database), the frontend and the family hub the logins
-  # come from (its published image) itself (e2e/). The same tests run against the Python and the Go backend, each in a
-  # job of its own; the Go one builds its image here, since pull requests publish none
+  # come from (its published image) itself (e2e/). The backend's image is built here, since pull requests publish none
   e2e-test:
-    name: Browser Tests${{ matrix.backend == 'go' && ' (go)' || '' }}
+    name: Browser Tests
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [python, go]
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # For the converters' test (tools/)
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-          cache: 'pip'
-
-      - name: Install backend dependencies
-        run: |
-          pip install -r backend/requirements.txt
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -301,21 +254,19 @@ jobs:
           npx playwright install --only-shell chromium
 
       - name: Set up Docker Buildx
-        if: matrix.backend == 'go'
         uses: docker/setup-buildx-action@v4
 
       # The layers of the published amd64 image (`build`) where they are cached, and this job's own
-      - name: Build the Go backend's image
-        if: matrix.backend == 'go'
+      - name: Build the backend's image
         uses: docker/build-push-action@v7
         with:
-          context: backend-go
-          tags: family-budget-go-e2e
+          context: backend
+          tags: family-budget-e2e
           load: true
           cache-from: |
-            type=gha,scope=go-e2e
-            type=gha,scope=backend-go-amd64
-          cache-to: type=gha,mode=max,scope=go-e2e
+            type=gha,scope=e2e
+            type=gha,scope=backend-amd64
+          cache-to: type=gha,mode=max,scope=e2e
 
       - name: Pull the hub's image
         run: docker pull "${HUB_IMAGE:-ghcr.io/frankandreas/family-hub/backend:latest}"
@@ -323,16 +274,15 @@ jobs:
       - name: Run browser tests
         run: |
           cd e2e
-          E2E_PYTHON=python npm test
+          npm test
         env:
-          E2E_BACKEND: ${{ matrix.backend }}
-          E2E_GO_IMAGE: family-budget-go-e2e
+          E2E_BACKEND_IMAGE: family-budget-e2e
 
       - name: Upload test report
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report-${{ matrix.backend }}
+          name: playwright-report
           path: |
             e2e/playwright-report
             e2e/test-results
@@ -373,22 +323,6 @@ jobs:
           sarif_file: 'trivy-backend-results.sarif'
         continue-on-error: true
 
-      - name: Run Trivy vulnerability scanner (Go backend)
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: 'fs'
-          scan-ref: 'backend-go'
-          format: 'sarif'
-          output: 'trivy-backend-go-results.sarif'
-
-      # A category of its own: else it would replace the Python backend's alerts
-      - name: Upload Trivy results of the Go backend to GitHub Security
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: 'trivy-backend-go-results.sarif'
-          category: 'trivy-backend-go'
-        continue-on-error: true
-
   # Docker images, built while the tests run: each image and platform on a machine of its own (arm64 natively, not
   # emulated), pushed by digest only. `publish` joins the platforms under the commit's tag; `release-tags` adds
   # latest and the other tags once every test and the integration test passed, so the NAS never pulls an untested build
@@ -401,7 +335,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        image: [backend, backend-go, frontend]
+        image: [backend, frontend]
         platform: [amd64, arm64]
         include:
           - platform: amd64
@@ -449,7 +383,6 @@ jobs:
       - name: Upload the digest
         uses: actions/upload-artifact@v7
         with:
-          # The image last: `digest-backend-*` would also match the digests of backend-go
           name: digest-${{ matrix.platform }}-${{ matrix.image }}
           path: digests/*
           if-no-files-found: error
@@ -469,7 +402,7 @@ jobs:
       attestations: write
     strategy:
       matrix:
-        image: [backend, backend-go, frontend]
+        image: [backend, frontend]
 
     steps:
       - name: Download the digests
@@ -505,19 +438,12 @@ jobs:
           subject-digest: ${{ steps.manifest.outputs.digest }}
           push-to-registry: true
 
-  # Integration Tests: each backend's published image in turn, so no image gets `latest` before both passed
+  # Integration Tests with the published images, before they get `latest`
   integration-test:
-    name: Integration Tests${{ matrix.backend == 'go' && ' (go)' || '' }}
+    name: Integration Tests
     runs-on: ubuntu-latest
-    needs: [publish, backend-test, backend-go-test, backend-go-arm-test, frontend-test, e2e-test, worker-test, nas-update]
+    needs: [publish, backend-test, backend-arm-test, tools-test, frontend-test, e2e-test, worker-test, nas-update]
     if: github.event_name != 'pull_request'
-    strategy:
-      fail-fast: false
-      matrix:
-        backend: [python, go]
-    env:
-      # The Python image is `backend`, the Go one `backend-go`
-      BACKEND_IMAGE: frankandreas/family-budget-dashboard/${{ matrix.backend == 'go' && 'backend-go' || 'backend' }}
 
     steps:
       - name: Checkout code
@@ -542,7 +468,7 @@ jobs:
           mkdir -p data && sudo chown 1031:100 data
           docker run -d --name backend --network budget --user 1031:100 -v "$PWD/data:/app/data" \
             -e HUB_URL=http://hub:8000 -e HUB_PUBLIC_URL=http://localhost:8086 \
-            ${{ env.REGISTRY }}/${{ env.BACKEND_IMAGE }}:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_BACKEND }}:${{ github.sha }}
           docker run -d --name frontend --network budget -p 8080:8080 \
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME_FRONTEND }}:${{ github.sha }}
 
@@ -572,7 +498,9 @@ jobs:
         if: always()
         run: docker rm -f hub backend frontend; docker network rm budget || true
 
-  # The tested images get their names: latest (main only), the branch, versions of a release, branch-sha
+  # The tested images get their names: latest (main only), the branch, versions of a release, branch-sha. The backend gets
+  # them under a second name too: `backend-go`, its name while Python was still `backend`, for a NAS that names it. To be
+  # dropped once none does
   release-tags:
     name: Tag ${{ matrix.image }}
     runs-on: ubuntu-latest
@@ -583,7 +511,7 @@ jobs:
       packages: write
     strategy:
       matrix:
-        image: [backend, backend-go, frontend]
+        image: [backend, frontend]
 
     steps:
       - name: Set up Docker Buildx
@@ -600,7 +528,9 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.image }}
+          images: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/${{ matrix.image }}
+            name=${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/backend-go,enable=${{ matrix.image == 'backend' }}
           # `latest` only by the line below, on main: else a release of an old commit would get it, too
           flavor: latest=false
           tags: |
@@ -653,7 +583,7 @@ jobs:
 
   # Merge Dependabot patch and minor updates once all jobs above pass; majors stay manual
   dependabot-automerge:
-    needs: [backend-test, backend-go-test, backend-go-arm-test, nas-update, worker-test, frontend-test, e2e-test, security-scan]
+    needs: [backend-test, backend-arm-test, tools-test, nas-update, worker-test, frontend-test, e2e-test, security-scan]
     if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:

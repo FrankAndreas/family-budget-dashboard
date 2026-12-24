@@ -339,12 +339,12 @@ If the images are private, log in to the registry once **as root**, since the ta
 `sudo docker login ghcr.io -u <github-user>` with a token that has `read:packages`.
 
 ### Database updates
-A new version brings its database changes as migrations (`backend/app/migrations`), and the backend applies them
-itself when it starts. Nothing to do by hand. `nas-update.sh` backs up the database first. The
-[Go backend](#trying-the-go-backend) doesn't migrate: it needs a database at version `0024`, the current one. An
-older backup (from before `0024`) is first put back and started with the last Python image, which brings it up to date.
+The backend creates a new database at version `0024`, the current one, and refuses to start on any other version, so it
+never works on a database it doesn't understand. No update has changed the database since the backend is written in Go.
+`nas-update.sh` backs up the database before each update in any case.
 
-- A database from before migrations existed is brought up to date on its first start.
+- An older backup (from before `0024`, or from before versions existed) is first put back and started with
+  [the last Python image](#the-way-back-to-python), which brings it up to date.
 - The backend's log shows a warning if old data has broken links between records (e.g. `Broken links in the database:
   budgets: 1 row`). The app still runs; report it as an issue.
 - An older version doesn't understand a newer database, so a rollback also restores the backup (below).
@@ -417,9 +417,8 @@ the backup are then only in your copy from step 2 (`data/attachments`). Those th
 
 #### A version that is healthy but behaves wrongly
 
-You can change it back by the [image name](#the-way-back) (Python and
-Go), which keeps the database with everything entered since. To go back to the previous version of the same backend,
-first **turn off both tasks** (nightly and boot-up), then point its name at the previous image and recreate it:
+You can go back to the previous version and keep the database with everything entered since. First **turn off both
+tasks** (nightly and boot-up), then point its name at the previous image and recreate it:
 
 ```bash
 cd /volume1/docker/family-budget
@@ -428,9 +427,8 @@ sudo docker-compose up -d backend
 sudo docker restart budget-frontend
 ```
 
-(`backend-go` instead of `backend` in both names for the Go backend. Right after a switch between Python and Go,
-`:previous` under the new name is the other backend: use [the way back](#the-way-back) then.) This keeps the database,
-too. Turn the tasks on again once a fixed version is published.
+(`backend-go` instead of `backend` in both names if your `compose.yaml` still [names it so](#the-backend-image-is-go).)
+Turn the tasks on again once a fixed version is published.
 
 **Restoring a database backup** throws away everything entered since, so it is the last resort, for damaged data.
 Copy the receipt files first: the app deletes those the old database doesn't know.
@@ -471,103 +469,54 @@ compose file on the NAS. The compose file and `.env` belong to your deployment a
   `sudo` and never stored, shown or logged.
 - `.deploy.env` is gitignored, so your NAS address stays out of the repository.
 
-## Trying the Go backend
+## The backend image is Go
 
-The same app also exists as a Go backend (image `backend-go`), which needs much less memory. It uses the same database,
-the same receipt files and the same `.env`, so you can switch back at any time.
+The backend was written in Python until December 2026. Since then `…/backend:latest` is the Go backend, which needs much
+less memory and uses the same database, receipt files and `.env`.
 
-Only you can do these steps (they need your GitHub account and the NAS):
+- **`compose.yaml` names `…/backend-go:latest`** (the Go backend's name while both existed): it is the same image and still
+  gets every update, for now. Change the line to
+  ```yaml
+      image: ghcr.io/frankandreas/family-budget-dashboard/backend:latest
+  ```
+  and run `scripts/deploy-nas.sh`. *You see:* `Update complete, backend healthy`, or `Up to date`.
+- **`compose.yaml` is from before the Go backend:** first run `scripts/deploy-nas.sh` once, for the new
+  `nas-update.sh`. Then set these two in the `backend:` part and run it again with `--force`:
+  ```yaml
+      environment:
+        - GOMEMLIMIT=64MiB        # a new line beside the others
+  ```
+  ```yaml
+      healthcheck:
+        test: [ "CMD-SHELL", "family-budget healthcheck 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1" ]
+  ```
 
-1. **Make the image public.** After the change is merged and CI is green: GitHub → your profile → **Packages** →
-   `family-budget-dashboard/backend-go` → **Package settings** → **Change visibility** → **Public**.
-   *You see:* the package says **Public**. (If you keep it private, the NAS needs `sudo docker login ghcr.io`, see
-   [Setup](#setup).)
-2. **Take a note** of each account's balance in the app, and of the number of receipts waiting in the inbox.
-   *You see:* your note, to compare with in step 7.
-3. **Turn off both tasks** (**Task Scheduler**: untick the nightly task and the boot-up task) until the switch is
-   done. Then, with `compose.yaml` still unchanged, **run `scripts/deploy-nas.sh`** on your computer (from an
-   up-to-date `main`): it uploads the new update script and runs it, which backs the database up as it is now.
-   *You see:* the diff of `nas-update.sh` to confirm, then `Database backup: …` (no such line if nothing was entered
-   since the last backup: that one is current then) and at the end `Up to date` or `Update complete`. If it says
-   `FAILED`, stop here and tick both tasks again.
+**Never switch with `docker-compose up` or in Container Manager.** Change the image name, then run the script. Only the
+script backs up first, can go back, and keeps new receipts.
 
-   **At once, keep a copy from before Go**, which no nightly run deletes (the other backups are gone after about a
-   week). On the NAS; the app is stopped for the moment of the copy, and the receipt files are hard links that take no
-   room. If `db-backups/before-go-files` exists from an earlier try, rename it first (else the copy goes inside it):
-   ```bash
-   cd /volume1/docker/family-budget
-   sudo docker stop budget-backend
-   sudo cp -al data/attachments db-backups/before-go-files
-   sudo sh -c 'cp "$(ls -1t db-backups/budget-*.sqlite.gz | head -n1)" db-backups/before-go.sqlite.gz'
-   sudo docker start budget-backend
-   sudo docker restart budget-frontend
-   ```
-   Delete both when the trial is over. *You see:* `sudo ls db-backups` lists `before-go-files` and
-   `before-go.sqlite.gz`, and the app is back.
-4. **Edit `compose.yaml` on the NAS once.** Three changes in the `backend:` part, nothing else:
-   ```yaml
-       image: ghcr.io/frankandreas/family-budget-dashboard/backend-go:latest
-   ```
-   ```yaml
-       environment:
-         - GOMEMLIMIT=64MiB        # a new line beside the others
-   ```
-   ```yaml
-       healthcheck:
-         test: [ "CMD-SHELL", "family-budget healthcheck 2>/dev/null || python3 -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")' 2>/dev/null || exit 1" ]
-   ```
-   Keep the indentation of the file. If the backend or the frontend has a `build:` line, delete it.
-   *You see:* `sudo docker-compose config -q` in the app folder prints nothing.
-5. **Run `scripts/deploy-nas.sh`** again. *You see:* `nas-update.sh: unchanged`, `Updating: backend …` and at the
-   end `Update complete, backend healthy`. If it says `Up to date`, the file on the NAS wasn't changed. If it says
-   `rolled back`, the old app runs again with your data: keep the log (`sudo cat logs/update.log`), change the image
-   line back to `…/backend:latest`, do step 6 and stop there.
-6. **Turn both tasks on again**, however step 5 ended; only after `THE ROLLBACK FAILED TOO` do its own steps first (see
-   "Rolling back"). *You see:* both ticked in **Task Scheduler**.
-7. **Check the app:**
-   - [ ] log in on a phone and on a computer; *you see:* the same balances as in your note
-   - [ ] book something, and split a booking; *you see:* both in the list
-   - [ ] import a bank file and a Migros file that are already imported; *you see:* the preview shows every line as known
-   - [ ] scan photos of a few real receipts and book one; *you see:* all articles with their prices
-   - [ ] open a PDF receipt and a mail attached to a booking; *you see:* both open (a mail is downloaded)
-   - [ ] upload a scanned PDF of several pages, and a short bill with text printed sideways along its edge; *you see:*
-     articles and prices still together
-   - [ ] forward one receipt mail from each person's mail program; *you see:* each in the inbox (a refused one bounces:
-     report it)
-   - [ ] memory: `sudo docker stats --no-stream budget-backend`; *you see:* far less than Python's (note the number)
-   - [ ] next morning: `sudo cat logs/update.log` and `sudo docker logs budget-backend`; *you see:* `Up to date`, no errors
+### The way back to Python
 
-### The way back
+The last Python image stays available and uses the same database, as long as that is at version `0024`. Set this line in
+`compose.yaml` and run `scripts/deploy-nas.sh` (or the script on the NAS):
 
-Change the image line in `compose.yaml` back to `…/backend:latest` and run `scripts/deploy-nas.sh` (or the script on
-the NAS). The healthcheck line and `GOMEMLIMIT` can stay. Python goes on with everything entered with Go: going back
-by the image name **never restores a database**. *You see:* `Updating: backend` and `Update complete, backend healthy`.
+```yaml
+    image: ghcr.io/frankandreas/family-budget-dashboard/backend:main-724f40d
+```
 
-### Never
-
-- **Never switch with `docker-compose up` or in Container Manager.** Change the image name, then run the script. Only
-  the script backs up first, can go back, and keeps new receipts.
-- Never start the app by hand while `db-backups/` has a file starting with `UPDATE-` or `UNDO-`.
-- Never delete `data/attachments/`, `db-backups/before-go…`, `db-backups/undone-…` or `:previous` images during the
-  trial.
+It goes on with everything entered with Go: changing the image name **never restores a database**. This image gets no
+more updates, security fixes included, so it is for an emergency only.
 
 ## Running it locally
 `docker compose up -d --build` builds both images from your checkout and starts them on
 `http://localhost:8081`, with the database in `./data` (create it first, owned by `PUID:PGID`
 from `.env`, or run as yourself with `PUID=$(id -u)` and `PGID=$(id -g)`).
 
-For development, run the backend with `uvicorn app.main:app --reload` in `backend/` and the
-frontend with `npm run dev` in `frontend/` (http://localhost:3000) instead.
+For development, run the backend with `scripts/dev-backend.sh` and the frontend with `npm run dev` in `frontend/`
+(http://localhost:3000) instead.
 
-To change the database schema: change `backend/app/models.py`, then from `backend/` let Alembic compare the models
-with a database at the latest version and write the migration:
-
-```bash
-rm -f /tmp/schema.db && DATABASE_URL=sqlite:////tmp/schema.db alembic upgrade head
-DATABASE_URL=sqlite:////tmp/schema.db alembic revision --autogenerate -m "what changed"
-```
-
-Check the generated file in `app/migrations/versions/`, and add a test in `tests/test_database.py` if it moves data.
+**Changing the database schema** needs a way to bring existing databases up to date first: the Go backend has none yet,
+it only creates `backend/internal/db/create_0024.sql` and refuses other versions (`internal/db/db.go`). It comes with the
+first schema change.
 
 ## Troubleshooting
 

@@ -27,61 +27,55 @@ Bookings come in by hand, or in bulk from bank and Migros exports through small 
 
 ## Stack
 
-- **Backend:** Python 3.14, FastAPI, SQLAlchemy, SQLite; Alembic migrations applied on start-up
-  (`backend/app/migrations`). Money is stored in integer cents; the API uses francs. The `*_api.py` modules only hold
-  routes; the rules live in plain modules (`privacy.py` who sees what, `bookings.py`, `ownership.py`, `assets.py`, …),
-  and no module imports a router (checked by `tests/test_architecture.py`).
+- **Backend:** Go ([Huma](https://huma.rocks) on net/http, sqlc, SQLite; libvips for photos, Poppler for PDFs). Money is
+  stored in integer cents; the API uses francs. `internal/api` only holds the routes; the rules live in packages of their
+  own (`privacy` who sees what, `bookings`, `ownership`, `assets`, …), and none of them imports it (checked by
+  `internal/api/layering_test.go`).
 - **Frontend:** React 19, TypeScript, Vite, Tailwind 4.
 - **Deployment:** Docker images (GitHub Container Registry), a nightly update script for the NAS.
 
 ## Running it
 
 - **On a NAS or any Docker host:** [README_DOCKER.md](README_DOCKER.md).
-- **Two backends:** `backend/` (Python, image `backend`) and `backend-go/` (the same app in Go, image `backend-go`,
-  for a NAS with little memory). Both use the same database and receipt files, so the NAS can switch either way by
-  the image name: [Trying the Go backend](README_DOCKER.md#trying-the-go-backend). The Go one is on trial; until it
-  has replaced the Python one, neither gets new features or database changes.
 - **For development:**
 
   ```sh
-  cd backend && pip install -r requirements.txt && uvicorn app.main:app --reload   # http://localhost:8000
-  cd frontend && npm ci && npm run dev                                             # http://localhost:3000
+  scripts/dev-backend.sh                   # http://localhost:8000, in Docker, nothing to install
+  cd frontend && npm ci && npm run dev     # http://localhost:3000
   ```
 
-  Logins come from a family hub (`HUB_URL`, default `http://localhost:8086`; run family-hub's backend there, with
+  Logins come from a family hub (`HUB_URL`, by default this machine's port 8086; run family-hub's backend there, with
   `COOKIE_INSECURE=1` on plain http). Vite forwards `/api` to `API_PROXY` (default `http://localhost:8000`), so the
   hub's cookie reaches the backend. The database is `backend/data/budget.db` unless `DATABASE_URL` says otherwise.
-  Asking the hub, and the tests' fake hub, come from family-hub's client package (`family-hub-client`, pinned to a
-  commit in `backend/requirements.txt`; family-hub's `client/README.md`).
+  Asking the hub, the tests' fake hub, and reading pictures come from family-hub's Go module
+  (`github.com/frankandreas/family-hub/go`).
 
   The app speaks German and English: each person picks a language in the family hub. `DEFAULT_LANGUAGE`
   (`de` if unset, or `en`) is the language of messages before a login when the browser asks for neither, and of a
   new database's default categories. The default categories (Groceries/Lebensmittel,
   …) show in each person's language until a parent renames one; imports and converter rules accept both names.
 
-  Reading receipts with the Infomaniak AI (optional): `scripts/dev-backend.sh` starts the backend with the token
+  Reading receipts with the Infomaniak AI (optional): `scripts/dev-backend.sh --ai` starts the backend with the token
   and product ID from `pass` (`andreas/infomaniak_ai_api_token`, `andreas/infomaniak_ai_product_id`); see
   README_DOCKER.md for the settings. Receipt mails forwarded to the app (Cloudflare Email Worker in
   `cloudflare/email-worker`) are set up as described in README_DOCKER.md, "Receipt mails".
 
 ## Tests
 
-- **Backend:** `pip install -r tests/requirements.txt`, then `pytest -n auto` from the repository root (about 25 s on 8 cores; plain `pytest` runs them one
-  after another, about 60 s).
+- **Backend:** `scripts/go-dev.sh go test ./...`, in Docker, nothing to install. After a change of the queries:
+  `scripts/go-dev.sh sqlc generate`.
 - **Browser:** Playwright end-to-end tests in [e2e/](e2e/README.md).
-- **Go backend** ([`backend-go/`](backend-go/), the same app in Go, see
-  [Trying the Go backend](README_DOCKER.md#trying-the-go-backend)), in Docker, nothing to install:
-  - `scripts/go-dev.sh go test ./...`
-  - `scripts/test-parity.sh`: every Python test has its Go test, or a reason in `backend-go/parity-exceptions.txt`.
-  - `scripts/python-values.py`: the tables of Python's answers that the Go tests compare with (its header says how).
-  - `scripts/contract-check.sh`: the same requests to both backends, comparing answers and stored rows.
-
-  The last two also need a Python with `backend/requirements.txt` and `tests/requirements.txt` (`PYTHON=…`, else `venv/`).
-
-  A fix goes into both backends. CI notices a change of Python alone only where the tables hold it, as with its texts and
-  many rules.
+- **Update script:** `scripts/test-nas-update.sh`, with real containers.
+- **Converters:** `pytest` from the repository root.
 - **Frontend:** `npm run lint`, `npm run type-check`, `npm run build` in `frontend/`.
 - CI runs all of them on every pull request (`.github/workflows/`).
+
+## Coming from Python
+
+Until December 2026 the backend was written in Python; commit `724f40d` is the last one with it. Comments in `backend/`
+that name a Python file or test (`privacy.py`, `tests/test_wishes.py`) mean the ones there, and many tests compare with
+tables of its answers (`testdata/`). See the [design](docs/superpowers/specs/2026-12-22-go-backend-design.md) for the
+deliberate differences.
 
 ## Documentation
 

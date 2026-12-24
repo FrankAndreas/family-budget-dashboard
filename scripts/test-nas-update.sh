@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Tests scripts/nas-update.sh with real containers: the switch between the Python and the Go backend, updates that go
+# Tests scripts/nas-update.sh with real containers: the switch between the old Python and the Go backend, updates that go
 # wrong, power cuts, and nights without news. Each case looks at the running image, the people in the database, the
 # receipt files and the exit code. All data is invented.
 #   scripts/test-nas-update.sh [case...]      (default: all; the names are at the end of this file)
 # PART=2/3: only the second of three parts (they can run at once, each with a PORT of its own).
-# GO_IMAGE: the Go backend's image to use instead of building it (backend-go/Dockerfile); PYTHON_IMAGE: the Python one's
-# instead of building it (backend/Dockerfile); NAS_UPDATE: another script to test;
+# GO_IMAGE: the backend's image to use instead of building it (backend/Dockerfile); PYTHON_IMAGE: the Python backend's
+# (default: the last one published, which is pulled); NAS_UPDATE: another script to test;
 # COMPOSE_V1=1: with docker-compose 1.29 (from its Docker image), as on an older DSM, instead of "docker compose". It can't
 # replace containers on Docker 25 or newer, so this needs an older one, such as the image docker:20.10-dind.
 #
@@ -73,8 +73,11 @@ take() { # <name> <image given or empty> <folder with the Dockerfile, which is a
     if [ -n "$2" ]; then docker tag "$2" "$run/$1"; else docker build -q -t "$run/$1" "$root/$3" >/dev/null; fi
 }
 echo "== Images"
-take python "${PYTHON_IMAGE:-}" backend
-take go "${GO_IMAGE:-}" backend-go
+# The way back from Go (README_DOCKER.md, "The backend image is Go"); it stays on this machine after the test
+python_image="${PYTHON_IMAGE:-ghcr.io/frankandreas/family-budget-dashboard/backend:main-724f40d}"
+docker image inspect "$python_image" >/dev/null 2>&1 || docker pull -q "$python_image" >/dev/null
+take python "$python_image"
+take go "${GO_IMAGE:-}" backend
 # A newer Python backend
 printf 'FROM %s\nLABEL version=two\n' "$run/python" | docker build -q -t "$run/python-two" - >/dev/null
 # The frontend's nginx with its real settings, without the page
@@ -144,7 +147,7 @@ EOF
 done
 
 # --- the healthcheck -------------------------------------------------------------------------------------------------
-# README_DOCKER.md ("Trying the Go backend") gives the compose file's line, which Andreas copies to the NAS
+# README_DOCKER.md ("The backend image is Go") gives the compose file's line, to copy to the NAS
 both_test=$(grep -o 'test: \[ "CMD-SHELL", "family-budget healthcheck .*' "$root/README_DOCKER.md" | head -n1 || true)
 if [ -z "$both_test" ] || ! grep -qF "$both_test" "$root/docker-compose.yml"; then
     echo "the healthcheck line isn't the same in README_DOCKER.md and docker-compose.yml, or is missing" >&2
@@ -637,7 +640,7 @@ first_run_on_the_nas() { # the new script, the old compose file (Python's health
     says "Update complete, backend healthy"
     backend_is python-two
     same "people" "$(people)" "Annika"
-    # README_DOCKER.md, "Trying the Go backend": the image's name only, the healthcheck not yet
+    # README_DOCKER.md, "The backend image is Go": the healthcheck not changed yet
     name_image backend-go
     timeout=40 update
     same "Go with the old healthcheck: exit code" "$code" 0
@@ -793,42 +796,6 @@ gave_up_before_the_old_version_started() { # the new version's container is stil
     same "people" "$(people)" "Annika"
     same "no update is open" "$(find "$app/db-backups" -maxdepth 1 -name 'U*.txt' | wc -l)" 0
     untouched
-}
-
-# The script that is on the NAS today. Where its commit isn't there (a shallow clone), a stand-in for what it does
-# without a new image: no backup
-todays_script() { git -C "$root" show e83f423:scripts/nas-update.sh 2>/dev/null || echo 'exit 0'; }
-
-before_the_switch() { # README_DOCKER.md, "Trying the Go backend": the copies to keep from before Go
-    local commands step n
-    start python backend
-    update    # a backup from weeks ago
-    todays_script > "$app/nas-update.sh"
-    "$tmp/add-person" Later
-    update    # today's script
-    # The README's step: what it has Andreas run on his computer brings the new script to the NAS and runs it
-    step=$(awk '/^## Trying the Go backend/{ go = 1 } go && /^3\. /{ on = 1 } go && /^4\. /{ exit } on' "$root/README_DOCKER.md")
-    if grep -q 'deploy-nas\.sh' <<<"$step"; then
-        cp "$script" "$app/nas-update.sh"
-        update
-        same "the run of that step" "$code" 0
-    fi
-    commands=$(readme_commands '## Trying the Go backend')
-    same "the README has the commands" "$(grep -c 'before-go' <<<"$commands" | sed 's/^[1-9].*/some/')" some
-    follow "$commands"
-    same "the database from before, with what was entered last" "$(people_in "$app/db-backups/before-go.sqlite.gz")" "Annika Later"
-    same "the receipts from before" "$(cat "$app/db-backups/before-go-files/inbox/Annika-mail")" "the mail of Annika"
-    same "the app runs again" "$(people)" "Annika Later"
-    age "30 days" "$app/db-backups/before-go.sqlite.gz"
-    for n in 1 2 3 4 5 6; do
-        echo old | gzip > "$app/db-backups/budget-2026010$n-000000.sqlite.gz"
-        age "$((20 - n)) days" "$app/db-backups/budget-2026010$n-000000.sqlite.gz"
-    done
-    name_image backend-go
-    update
-    same "exit code" "$code" 0
-    same "the copy of the database stays" "$(people_in "$app/db-backups/before-go.sqlite.gz")" "Annika Later"
-    same "and that of the receipts" "$(cat "$app/db-backups/before-go-files/Annika-receipt")" "the receipt of Annika"
 }
 
 wrong_compose() { # a slip in compose.yaml: the new backend would make an empty database beside the receipts and sweep them
@@ -1864,7 +1831,7 @@ all="help_text wanted_images python_to_go python_to_broken_go python_to_wrecking
     cut_off_while_undoing copy_of_a_damaged_database no_copy_of_the_database cut_off_frontend_update marker_that_stays
     backend_that_does_not_stop busybox_tools full_disk broken_frontend app_down_and_no_update no_containers
     image_not_there compose_file_with_a_mistake two_at_once stale_lock only_the_frontend gave_up_before_the_old_version_started
-    before_the_switch wrong_compose first_installation compose_changed_after_a_cut deleted_by_the_new_version
+    wrong_compose first_installation compose_changed_after_a_cut deleted_by_the_new_version
     unbooked_receipt_and_the_sweep power_cut_around_the_snapshot snapshot_without_links snapshot_gone
     missing_after_a_healthy_update docker_goes_away started_by_hand same_second_copies nas_folder_in_the_copy
     compose_file_with_a_mistake_after_a_cut busybox_as_root links_in_the_receipts_folder the_receipts_folder_is_a_link"

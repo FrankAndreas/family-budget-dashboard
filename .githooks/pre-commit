@@ -28,11 +28,18 @@ if changed '^frontend/'; then
     (cd frontend && npm run --silent type-check && npm run --silent lint)
 fi
 
-if changed '^(backend|tools)/.*\.py$'; then
-    step "backend black, flake8, mypy"
-    cd backend
-    py black --check app/ ../tools/
-    py flake8 app/ ../tools/ --max-line-length=120 --extend-ignore=E203,W503
-    py mypy app/ ../tools/ --ignore-missing-imports
-    cd "$root"
+if changed '^backend/.*\.go$'; then
+    step "backend gofmt and vet"
+    if command -v docker >/dev/null; then
+        scripts/go-dev.sh sh -c 'unformatted=$(gofmt -l .); [ -z "$unformatted" ] || { echo "gofmt: $unformatted"; exit 1; }; go vet ./...'
+    else
+        echo "pre-commit: no docker, skipped (CI runs it)"
+    fi
+fi
+
+if changed '^(tools|tests)/.*\.py$'; then
+    step "converters black, flake8, mypy"
+    py black --check tools/ tests/
+    py flake8 tools/ tests/ --max-line-length=120 --extend-ignore=E203,W503
+    py mypy tools/
 fi
