@@ -146,6 +146,15 @@ CMD ["$how"]
 EOF
 done
 
+# A Go backend that is healthy until there is a file "break" in the data folder, as one that fails some time later
+printf '%s\n' '[ ! -e ./data/break ] || exec sleep 600' 'exec family-budget serve' > "$tmp/broken/flaky.sh"
+docker build -q -t "$run/go-flaky" -f - "$tmp/broken" >/dev/null <<EOF
+FROM $run/go
+COPY flaky.sh /flaky.sh
+ENTRYPOINT ["sh", "/flaky.sh"]
+CMD []
+EOF
+
 # --- the healthcheck -------------------------------------------------------------------------------------------------
 # README_DOCKER.md ("The backend image is Go") gives the compose file's line, to copy to the NAS
 both_test=$(grep -o 'test: \[ "CMD-SHELL", "family-budget healthcheck .*' "$root/README_DOCKER.md" | head -n1 || true)
@@ -198,6 +207,14 @@ read -r what pattern_of_gone <<<"$fault"
 if [ "$what" = gone-at ] && [[ "$line" =~ $pattern_of_gone ]]; then touch "$tmp/gone"; gone; fi
 if [ "$what" = gone-after ] && [[ "$line" =~ $pattern_of_gone ]]; then (real "$@"); touch "$tmp/gone"; exit 0; fi
 case "$fault:$called" in
+    # Compose fails once, without having done anything
+    up-fails-once:*"compose up -d "*)
+        if [ ! -e "$tmp/moved" ]; then touch "$tmp/moved"; echo "made to fail" >&2; exit 1; fi ;;
+    # The family gets to use the new version, then restarting the frontend fails: "used-restart-fails <frontend> <url>"
+    used-restart-fails*"compose restart frontend")
+        "$docker" restart "$count" >/dev/null && "$tmp/send-mail" used "$pattern" wait
+        echo "made to fail" >&2
+        exit 1 ;;
     pull-fails:*" pull --quiet "*) echo "made to fail" >&2; exit 1 ;;
     stop-fails:*"compose stop backend") echo "made to fail" >&2; exit 1 ;;
     # The disk is full from the moment the database should be put back
@@ -278,11 +295,13 @@ sed -i 's|^docker="[^"]*"|docker=/usr/local/bin/docker|' "$bin-in-container/dock
 
 cat > "$tmp/add-person" <<EOF
 #!/usr/bin/env bash
-# add-person <name>: written into the database, while the backend runs
+# add-person <name>: written into the database, while the backend runs, with a mail address
 exec python3 -I -c '
 import sqlite3, sys, uuid
 db = sqlite3.connect(sys.argv[1], timeout=20)
-db.execute("INSERT INTO users (id, username, role, is_active) VALUES (?, ?, ?, ?)", (str(uuid.uuid4()), sys.argv[2], "CHILD", 1))
+person = str(uuid.uuid4())
+db.execute("INSERT INTO users (id, username, role, is_active) VALUES (?, ?, ?, ?)", (person, sys.argv[2], "CHILD", 1))
+db.execute("INSERT INTO user_emails (id, user_id, address) VALUES (?, ?, ?)", (str(uuid.uuid4()), person, sys.argv[2].lower() + "@example.org"))
 db.commit()
 ' "$app/data/budget.db" "\$1"
 EOF
@@ -305,7 +324,20 @@ db.commit()
 ' "$app/data/budget.db" "\$1"
 EOF
 printf '#!/usr/bin/env bash\n"%s/add-person" Late && exec "%s/add-receipt" Late\n' "$tmp" "$tmp" > "$tmp/late-write"
-chmod +x "$tmp/add-person" "$tmp/add-receipt" "$tmp/late-write"
+# send-mail <message id> <the app's address> [wait]: a mail comes in as from outside, through the frontend, and is stored.
+# From Annika: the app takes mails of the family only
+cat > "$tmp/send-mail" <<'EOF'
+#!/usr/bin/env bash
+if [ -n "${3:-}" ]; then
+    for _ in $(seq 60); do
+        curl -fs -o /dev/null --max-time 5 --noproxy '*' "$2/api/v1/categories" && break
+        sleep 0.5
+    done
+fi
+printf 'From: Annika <annika@example.org>\r\nTo: beleg@example.org\r\nSubject: Beleg\r\nMessage-ID: <%s@example.org>\r\n\r\nGuten Tag\r\n' "$1" \
+    | curl -fsS -o /dev/null --max-time 10 --noproxy '*' -H 'X-Inbound-Secret: invented-secret' --data-binary @- "$2/api/v1/inbound"
+EOF
+chmod +x "$tmp/add-person" "$tmp/add-receipt" "$tmp/late-write" "$tmp/send-mail"
 python3 -I -c 'import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute("CREATE TABLE alembic_version (version_num TEXT)"); db.execute("CREATE TABLE recipes (name TEXT)"); db.commit()' "$tmp/foreign.db"
 
 compose() { # the same one as the script's: each would replace the other's containers
@@ -349,7 +381,7 @@ set_up() { # <image> <name>: the app folder and its names, nothing started
     # The repository's compose file, with names, ports and a faster healthcheck of this run; the app without a hub
     sed -e "s|ghcr.io/frankandreas/family-budget-dashboard/|$run/|" -e "s|container_name: budget-|container_name: $run-|" \
         -e '/^    build:/d' -e 's/interval: 30s/interval: 2s/' "$root/docker-compose.yml" > "$app/compose.yaml"
-    printf 'PUID=%s\nPGID=%s\nPORT=127.0.0.1:%s\n' "$(id -u)" "$(id -g)" "$port" > "$app/.env"
+    printf 'INBOUND_SECRET=invented-secret\nPUID=%s\nPGID=%s\nPORT=127.0.0.1:%s\n' "$(id -u)" "$(id -g)" "$port" > "$app/.env"
     mkdir -p "$app/data"
     echo "a file of the data folder" > "$app/data/other.txt"
     publish python backend; publish go backend-go; publish frontend-one frontend
@@ -454,6 +486,13 @@ synced_before_restore() { # a sync between the last copy made and the first step
     awk '/^docker run .*backup -/ || /^cp / { synced = "no" } /^sync/ { if (synced == "no") synced = "yes" }
         /compose run .*family-budget restore -/ { print synced; exit }' "$tmp/calls"
 }
+mail_through_the_app() { # <message id>
+    "$tmp/send-mail" "$1" "$app_url" wait || bad "the app doesn't take the mail $1"
+}
+mails() { # how many of them the database has
+    python3 -I -c 'import sqlite3, sys; print(sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute("SELECT count(*) FROM inbox_mails WHERE message_id LIKE ?", ("%@example.org%",)).fetchone()[0])' "$app/data/budget.db"
+}
+is_open() { same "the update stays open" "$(find "$app/db-backups" -maxdepth 1 -name "UPDATE-$1.txt" | wc -l)" 1; }
 nothing_left() { same "no update is still open" "$(find "$app/db-backups" -maxdepth 1 -name '*.txt' | wc -l)" 0; }
 backups() { find "$app/db-backups" -maxdepth 1 -name 'budget-*.gz' | wc -l; }
 
@@ -482,6 +521,212 @@ outside_is_left_alone() {
 }
 
 # --- the cases -------------------------------------------------------------------------------------------------------
+
+# A block under "If the log says NOTHING IS RESTORED": "frontend", "give up" or "back"
+nothing_restored_commands() {
+    local commands n
+    commands=$(readme_commands '#### If the log says `NOTHING IS RESTORED`')
+    case "$1" in frontend) n=1 ;; "give up") n=2 ;; back) n=3 ;; esac
+    awk -v n="$n" '/^cd / { block++ } block == n' <<<"$commands"
+}
+
+frontend_breaks_after_a_cut() { # the new backend ran healthy and took an entry, then only the frontend broke
+    local front
+    for front in old new; do
+        start python backend
+        name_image backend-go
+        [ "$front" = old ] || publish frontend-two frontend
+        update "cut 1 compose restart"
+        compose restart frontend >/dev/null 2>&1
+        mail_through_the_app "$front"
+        "$tmp/add-person" Later
+        docker exec -u root "$run-frontend" sh -c 'echo "no nginx setting" > /etc/nginx/conf.d/default.conf'
+        docker restart "$run-frontend" >/dev/null
+        update
+        same "$front frontend in the update: exit code" "$code" 1
+        backend_is go
+        same "what was entered stays" "$(people_stored) $(mails)" "Annika Later 1"
+        if [ "$front" = old ]; then
+            says "NOTHING IS RESTORED"
+            says "the backend is healthy"
+            says "$(find "$app/db-backups" -maxdepth 1 -name 'budget-*.gz')"
+            says "$(the_snapshot 'budget-*.files')"
+            is_open STARTED
+            follow "$(nothing_restored_commands frontend)"
+            update
+            same "the frontend mended: exit code" "$code" 0
+        else
+            says "the frontend from before"
+            says "Nothing is restored"
+            frontend_is frontend-one
+        fi
+        same "people" "$(people) $(mails)" "Annika Later 1"
+        untouched
+        nothing_left
+    done
+}
+
+old_used_after_a_cut() { # cut just before "compose up", the old containers started by hand and used
+    local how
+    for how in running "stopped again"; do
+        start python backend
+        publish go-rename backend-go
+        name_image backend-go
+        update "cut 1 compose up"
+        docker start "$run-backend" "$run-frontend" >/dev/null
+        mail_through_the_app "${how// /-}"
+        "$tmp/add-person" Later
+        [ "$how" = running ] || docker stop "$run-backend" >/dev/null
+        update
+        same "$how: exit code" "$code" 1
+        says "was started since then"
+        says "rolled back to the previous version, which is healthy"
+        backend_is python
+        same "what was entered stays" "$(people) $(mails)" "Annika Later 1"
+        untouched
+        nothing_left
+    done
+}
+
+up_fails_after_a_cut() { # the new backend ran healthy and was used; the next run's "compose up" fails
+    start python backend
+    name_image backend-go
+    update "cut 1 compose restart"
+    compose restart frontend >/dev/null 2>&1
+    mail_through_the_app once
+    "$tmp/add-person" Later
+    docker stop "$run-backend" "$run-frontend" >/dev/null
+    update up-fails-once
+    same "exit code" "$code" 0
+    says "cut off"
+    backend_is go
+    same "what was entered stays" "$(people) $(mails)" "Annika Later 1"
+    untouched
+    nothing_left
+}
+
+used_then_backend_broke() { # it ran healthy and was used, and doesn't answer any more when the next run looks
+    local where
+    for where in STARTED UNDOING; do
+        start python backend
+        if [ "$where" = STARTED ]; then
+            publish go-flaky backend-go
+            name_image backend-go
+            update "cut 1 compose restart"
+            compose restart frontend >/dev/null 2>&1
+        else
+            # An undo cut off before the database is put back, and the app then started by hand
+            publish go-rename backend-go
+            name_image backend-go
+            update "cut 1 docker tag sha256.*latest"
+            publish go-flaky backend-go
+            compose up -d >/dev/null 2>&1
+            compose restart frontend >/dev/null 2>&1
+        fi
+        mail_through_the_app "$where"
+        "$tmp/add-person" Later
+        touch "$app/data/break"
+        docker restart "$run-backend" >/dev/null
+        update
+        same "$where: exit code" "$code" 1
+        says "NOTHING IS RESTORED"
+        says "something was entered"
+        same "what was entered stays" "$(mails)" 1
+        is_open "$where"
+        # A frontend made anew has an empty log: that the app was used is noted all the same
+        follow "$(nothing_restored_commands frontend)"
+        update
+        same "$where, the frontend made anew: exit code" "$code" 1
+        says "NOTHING IS RESTORED"
+        same "what was entered still is there" "$(mails)" 1
+        is_open "$where"
+        rm "$app/data/break"
+        docker restart "$run-backend" >/dev/null
+        compose restart frontend >/dev/null 2>&1
+        update
+        # An update that had succeeded ends well; an undo that finds the app healthy in use says so
+        same "$where, the backend mended: exit code" "$code" "$([ "$where" = STARTED ] && echo 0 || echo 1)"
+        same "what was entered still stays" "$(people | grep -c Later) $(mails)" "1 1"
+        nothing_left
+    done
+}
+
+used_then_restart_fails() { # in the run itself: the family gets to use the new version, then a step fails
+    local way backup id name
+    for way in "the next night" "back by hand" "giving up"; do
+        start python backend
+        name_image backend-go
+        update "used-restart-fails $run-frontend $app_url"
+        same "exit code" "$code" 1
+        says "NOTHING IS RESTORED"
+        says "something was entered"
+        backend_is go
+        same "what was entered stays" "$(mails)" 1
+        is_open STARTED
+        if [ "$way" = "the next night" ]; then
+            compose restart frontend >/dev/null 2>&1
+            update
+            same "the next night: exit code" "$code" 0
+            same "people" "$(people) $(mails)" "Annika 1"
+        else
+            # README_DOCKER.md: with what the message names
+            backup=$(sed -n 's/.*backup from just before the update: \([^ ]*\)\.sqlite\.gz.*/\1/p' "$tmp/output" | tail -n 1)
+            says "$(the_snapshot 'budget-*.files')"
+            while read -r id name; do
+                docker tag "$id" "${name%)}"
+            done < <(grep 'images from before:' "$tmp/output" | tail -n 1 | grep -o '\(backend\|frontend\) sha256:[0-9a-f]* (as [^)]*)' | sed 's/^[a-z]* \([^ ]*\) (as /\1 /')
+            if [ "$way" = "giving up" ]; then
+                rm "$app/data/attachments/Annika-receipt"    # as if the new version had deleted it
+                follow "$(nothing_restored_commands "give up")" "BACKUP_FROM_THE_MESSAGE=${backup##*/}"
+            fi
+            follow "$(nothing_restored_commands back)"
+            backend_is python
+            if [ "$way" = "giving up" ]; then
+                same "giving up: people, without what was entered" "$(people) $(mails)" "Annika 0"
+                same "the newer mail is kept" "$(find "$app"/db-backups/replaced-*/attachments/inbox -type f | wc -l)" 2
+            else
+                same "back by hand: people, with what was entered" "$(people) $(mails)" "Annika 1"
+            fi
+            untouched
+        fi
+        nothing_left
+    done
+}
+
+odd_file_names() { # a name with a line break would stop every undo half way: nothing is begun then
+    local files before odd name
+    start python backend
+    files="$app/data/attachments"
+    mkdir "$files/inbox/firma"
+    for name in ' a space at both ends ' 'Zürich Bewerbung' "it's \"quoted\"" 'a $HOME and \ back'; do
+        echo "the file $name" > "$files/inbox/firma/$name"
+    done
+    ln -s ../../Annika-receipt "$files/inbox/firma/a-link"
+    before=$(listing "$files")
+    publish go-delete backend-go
+    name_image backend-go
+    update
+    same "odd names, a broken update: exit code" "$code" 1
+    says "rolled back to the previous version, which is healthy"
+    same "they are all back" "$(listing "$files")" "$before"
+    publish go backend-go
+    for odd in $'inbox/firma/secret\nname' $'inbox/firma/secret\nfolder/'; do
+        if [ "${odd%/}" = "$odd" ]; then echo x > "$files/$odd"; else mkdir "$files/$odd"; fi
+        before=$(restarts)
+        update --force
+        same "a line break: exit code" "$code" 1
+        says "line break"
+        says "$files/inbox/firma"
+        same "the name isn't in the log" "$(grep -c secret "$tmp/output")" 0
+        same "nothing is stopped" "$(restarts)" "$before"
+        backend_is python
+        nothing_left
+        rm -rf "${files:?}/${odd%/}"
+    done
+    update
+    same "the names mended: exit code" "$code" 0
+    backend_is go
+}
 
 python_to_go() {
     start python backend
@@ -757,6 +1002,7 @@ failed_restore() {
     says "$backup"
     says "$(find "$app/db-backups" -maxdepth 1 -name 'undone-files-*')"
     both_copied
+    says "$(the_snapshot 'undone-before-*')"
     same "the backend is stopped" "$(container backend '{{.State.Running}}')" false
     same "only the file that says so is left" "$(cd "$app/db-backups" && echo *.txt)" UNDO-FAILED.txt
     update
@@ -1532,6 +1778,7 @@ backend_that_does_not_stop() {
     update stop-fails
     same "exit code" "$code" 1
     says "THE ROLLBACK FAILED TOO"
+    says "$(the_snapshot 'budget-*.files')"
     same "doesn't say that the backend is stopped" "$(grep -c 'backend is stopped' "$tmp/output")" 0
 }
 
@@ -1834,7 +2081,9 @@ all="help_text wanted_images python_to_go python_to_broken_go python_to_wrecking
     wrong_compose first_installation compose_changed_after_a_cut deleted_by_the_new_version
     unbooked_receipt_and_the_sweep power_cut_around_the_snapshot snapshot_without_links snapshot_gone
     missing_after_a_healthy_update docker_goes_away started_by_hand same_second_copies nas_folder_in_the_copy
-    compose_file_with_a_mistake_after_a_cut busybox_as_root links_in_the_receipts_folder the_receipts_folder_is_a_link"
+    compose_file_with_a_mistake_after_a_cut busybox_as_root links_in_the_receipts_folder the_receipts_folder_is_a_link
+    frontend_breaks_after_a_cut old_used_after_a_cut up_fails_after_a_cut used_then_backend_broke
+    used_then_restart_fails odd_file_names"
 # shellcheck disable=SC2046  # names, split on purpose
 [ $# -gt 0 ] || set -- $(tr -s ' \n' '\n' <<<"$all" | awk -v part="${PART:-1/1}" 'BEGIN { split(part, p, "/") } NR % p[2] == p[1] % p[2]')
 for name in "$@"; do
