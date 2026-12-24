@@ -368,6 +368,10 @@ computer: `sudo cp db-backups/undone-files-<time>/<name> /volume1/<your share>/r
 `sudo chmod 644 /volume1/<your share>/receipt`. The files have no ending: `file <name>` says what each one is (add
 `.jpg`, `.pdf` or `.eml`).
 
+**It never puts an older database over one that was used.** If something was saved through the new version before the
+app failed, or the new backend is healthy and only the app around it isn't, nothing is restored: see [If the log says
+`NOTHING IS RESTORED`](#if-the-log-says-nothing-is-restored).
+
 **If the log says `THE UNDO STOPPED`** (the copies couldn't be made, e.g. the disk is full, `compose.yaml` names
 other data, or the receipt folder was replaced by a link): the database is not changed and nothing is lost, but the app
 is stopped. Remove the cause, then run the script again; it finishes the undo. Don't start the app yourself: a healthy app that someone has started is left as it
@@ -414,6 +418,47 @@ the backup are then only in your copy from step 2 (`data/attachments`). Those th
    sudo rm db-backups/UNDO-FAILED.txt
    ```
 7. **Turn on** both tasks again.
+
+#### If the log says `NOTHING IS RESTORED`
+
+The update failed, but the new version may have been used since the backup, so putting that backup back could lose what
+was entered. Everything stays as it is, and each nightly run looks again: once the backend is healthy and the frontend
+leads to it, the run finishes by itself. **Until then no new version is pulled**, so a published fix doesn't arrive by
+waiting.
+
+1. Look why: `sudo cat logs/update.log`, `sudo docker logs budget-backend`, `sudo docker logs budget-frontend`.
+2. If the cause can be removed (a full disk, a setting in `.env` or `compose.yaml`), remove it and run the script again.
+3. If the backend works and only the frontend doesn't, make the frontend anew, then run the script again:
+   ```bash
+   cd /volume1/docker/family-budget
+   sudo docker-compose up -d --no-deps --force-recreate frontend
+   ```
+4. To go back to the previous version instead, turn off both tasks (nightly and boot-up) and do steps 2 and 3 of [the
+   failed rollback](#if-the-log-says-the-rollback-failed-too). Then there are two ways:
+   - **Keep everything that was entered** (try this first): leave the database and the receipts as they are and go on with
+     step 5. The previous version can usually go on with them; Python and Go share the database.
+   - **Give up what was entered since the update began**, only if the previous version can't work with the database: put
+     back the backup and the receipt files that the message names. What they replace is kept in
+     `db-backups/replaced-<time>/`, also the newer receipts, which the app then deletes within a day:
+     ```bash
+     cd /volume1/docker/family-budget
+     sudo docker stop budget-backend
+     sudo sh -c 'kept=db-backups/replaced-$(date +%Y%m%d-%H%M%S) && mkdir "$kept" &&
+         cp -p data/budget.db* "$kept/" && cp -a data/attachments "$kept/" &&
+         cp -p data/budget.db data/restored.db &&
+         gunzip -c db-backups/BACKUP_FROM_THE_MESSAGE.sqlite.gz > data/restored.db &&
+         rm -f data/budget.db-journal data/budget.db-wal data/budget.db-shm &&
+         mv data/restored.db data/budget.db &&
+         cp -a --remove-destination db-backups/BACKUP_FROM_THE_MESSAGE.files/. data/attachments/'
+     ```
+5. For both ways, start the previous version:
+   ```bash
+   cd /volume1/docker/family-budget
+   sudo docker-compose up -d
+   sudo docker restart budget-frontend
+   sudo sh -c 'rm -f db-backups/UPDATE-*.txt'
+   ```
+   Check the app. Turn both tasks on again once a fixed version is published: the next run would install the same one.
 
 #### A version that is healthy but behaves wrongly
 
