@@ -669,7 +669,7 @@ const de = {
         saveFailed: 'Die Regel konnte nicht gespeichert werden',
         deleteFailed: 'Die Regel konnte nicht gelöscht werden',
         suggestions: 'Neue Vorschläge ({{count}})',
-        suggestionsIntro: 'Artikel, wie sie gebucht wurden, für Artikel ohne Regel (oder anders gebucht als ihre Regel). Korrigiere sie und übernimm sie in die Regeln, oder ignoriere sie; sie warten, bis du Zeit hast.',
+        suggestionsIntro: 'Artikel, wie sie gebucht wurden, für Artikel ohne Regel (oder anders gebucht als ihre Regel). Korrigiere sie und übernimm sie in die Regeln, oder ignoriere sie; sie warten, bis du Zeit hast. Du siehst nur die aus Buchungen, die du sehen kannst; die Regeln sehen alle Eltern.',
         changesRule: 'ändert die Regel ({{category}})',
         suggestionCategory: 'Kategorie des Vorschlags {{name}}',
         suggestionTag: 'Tag {{tag}} für den Vorschlag {{name}}',

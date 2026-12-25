@@ -27,9 +27,6 @@ DELETE FROM article_rule_tags WHERE rule_id = ?;
 -- name: Suggestions :many
 SELECT * FROM article_rule_suggestions;
 
--- name: SuggestionByID :one
-SELECT * FROM article_rule_suggestions WHERE id = ?;
-
 -- name: InsertSuggestion :exec
 INSERT INTO article_rule_suggestions (id, name, name_key, category_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?);
 
@@ -47,3 +44,13 @@ INSERT INTO article_rule_suggestion_tags (suggestion_id, tag_id) VALUES (?, ?);
 
 -- name: DeleteTagLinksOfSuggestion :exec
 DELETE FROM article_rule_suggestion_tags WHERE suggestion_id = ?;
+
+-- What the accounts' receipt lines were booked as, of the categories that suggestions have.
+-- name: BookedArticles :many
+SELECT i.id, i.name, i.category_id FROM transaction_items i JOIN transactions t ON t.id = i.transaction_id
+WHERE t.account_id IN (sqlc.slice('account_ids')) AND i.category_id IN (SELECT category_id FROM article_rule_suggestions);
+
+-- name: BookedArticleTags :many
+SELECT l.item_id, l.tag_id FROM transaction_item_tags l
+JOIN transaction_items i ON i.id = l.item_id JOIN transactions t ON t.id = i.transaction_id
+WHERE t.account_id IN (sqlc.slice('account_ids')) AND i.category_id IN (SELECT category_id FROM article_rule_suggestions);

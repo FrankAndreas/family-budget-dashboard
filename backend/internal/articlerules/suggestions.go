@@ -5,7 +5,6 @@ package articlerules
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend/internal/db/q"
 	"github.com/frankandreas/family-budget-dashboard/backend/internal/messages"
+	"github.com/frankandreas/family-budget-dashboard/backend/internal/privacy"
 	"github.com/frankandreas/family-budget-dashboard/backend/internal/pytext"
 )
 
@@ -47,6 +47,47 @@ func suggestions(ctx context.Context, tx *q.Queries) ([]*suggestion, error) {
 		found[i] = &suggestion{row, tags[row.ID]}
 	}
 	return found, nil
+}
+
+// proposal is what a suggestion says, comparable: the article, its category and its tags.
+func proposal(nameKey, categoryID string, tagIDs []string) string {
+	return strings.Join(append([]string{nameKey, categoryID}, sorted(tagIDs)...), "\x00")
+}
+
+// visible are the suggestions me may see, in the database's order: those that say what a line on an account me sees was
+// booked as. A suggestion doesn't know who booked it, and a parent's money is private unless shared.
+func visible(ctx context.Context, tx *q.Queries, me *auth.User) ([]*suggestion, error) {
+	all, err := suggestions(ctx, tx)
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	accounts, err := privacy.AccessibleAccounts(ctx, tx, me)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]sql.NullString, len(accounts))
+	for i, account := range accounts {
+		ids[i] = sql.NullString{String: account.ID, Valid: true}
+	}
+	items, err := tx.BookedArticles(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	links, err := tx.BookedArticleTags(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	tags := map[string][]string{}
+	for _, link := range links {
+		tags[link.ItemID] = append(tags[link.ItemID], link.TagID)
+	}
+	booked := map[string]bool{}
+	for _, item := range items {
+		booked[proposal(pytext.Key(item.Name), item.CategoryID, tags[item.ID])] = true
+	}
+	return slices.DeleteFunc(all, func(s *suggestion) bool {
+		return !booked[proposal(s.NameKey, s.CategoryID, s.tagIDs)]
+	}), nil
 }
 
 func sorted(ids []string) []string { return slices.Sorted(slices.Values(ids)) }
@@ -153,8 +194,8 @@ type SuggestionOut struct {
 	Rule       *RuleOfSuggestion `json:"rule"`
 }
 
-// ListSuggestions are the suggestions, the latest first (those of one moment by name).
-func ListSuggestions(ctx context.Context, tx *q.Queries) ([]SuggestionOut, error) {
+// ListSuggestions are the suggestions me may see, the latest first (those of one moment by name).
+func ListSuggestions(ctx context.Context, tx *q.Queries, me *auth.User) ([]SuggestionOut, error) {
 	rules, err := Load(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -163,7 +204,7 @@ func ListSuggestions(ctx context.Context, tx *q.Queries) ([]SuggestionOut, error
 	if err != nil {
 		return nil, err
 	}
-	found, err := suggestions(ctx, tx)
+	found, err := visible(ctx, tx, me)
 	if err != nil {
 		return nil, err
 	}
@@ -197,8 +238,9 @@ type Change struct {
 	TagIDs     []string
 }
 
-func getSuggestion(ctx context.Context, tx *q.Queries, id string) (*suggestion, error) {
-	all, err := suggestions(ctx, tx)
+// getSuggestion is the suggestion with this id, 404 if there is none that me may see.
+func getSuggestion(ctx context.Context, tx *q.Queries, me *auth.User, id string) (*suggestion, error) {
+	all, err := visible(ctx, tx, me)
 	if err != nil {
 		return nil, err
 	}
@@ -238,8 +280,8 @@ func adopt(ctx context.Context, tx *q.Queries, s *suggestion, change Change) err
 }
 
 // Add makes the suggestion with this id the article's rule, and answers it.
-func Add(ctx context.Context, tx *q.Queries, id string, change Change) (Out, error) {
-	s, err := getSuggestion(ctx, tx, id)
+func Add(ctx context.Context, tx *q.Queries, me *auth.User, id string, change Change) (Out, error) {
+	s, err := getSuggestion(ctx, tx, me, id)
 	if err != nil {
 		return Out{}, err
 	}
@@ -249,9 +291,9 @@ func Add(ctx context.Context, tx *q.Queries, id string, change Change) (Out, err
 	return outOfKey(ctx, tx, s.NameKey)
 }
 
-// AddAll adds every suggestion, or none when one can't be; it returns how many.
-func AddAll(ctx context.Context, tx *q.Queries) (int, error) {
-	all, err := suggestions(ctx, tx)
+// AddAll adds every suggestion me may see, or none when one can't be; it returns how many.
+func AddAll(ctx context.Context, tx *q.Queries, me *auth.User) (int, error) {
+	all, err := visible(ctx, tx, me)
 	if err != nil {
 		return 0, err
 	}
@@ -264,10 +306,8 @@ func AddAll(ctx context.Context, tx *q.Queries) (int, error) {
 }
 
 // Ignore removes a suggestion; a later booking may propose it again.
-func Ignore(ctx context.Context, tx *q.Queries, id string) error {
-	if _, err := tx.SuggestionByID(ctx, id); errors.Is(err, sql.ErrNoRows) {
-		return messages.Error(ctx, http.StatusNotFound, "article_suggestion_not_found", nil)
-	} else if err != nil {
+func Ignore(ctx context.Context, tx *q.Queries, me *auth.User, id string) error {
+	if _, err := getSuggestion(ctx, tx, me, id); err != nil {
 		return err
 	}
 	return drop(ctx, tx, id)

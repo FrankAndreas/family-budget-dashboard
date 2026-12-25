@@ -126,7 +126,7 @@ func (s *server) articleRuleRoutes() {
 		func(ctx context.Context, _ *struct{}) (out *struct{ Body []articlerules.SuggestionOut }, err error) {
 			out = &struct{ Body []articlerules.SuggestionOut }{}
 			err = s.ruleRead(ctx, func(tx *q.Queries) (err error) {
-				out.Body, err = articlerules.ListSuggestions(ctx, tx)
+				out.Body, err = articlerules.ListSuggestions(ctx, tx, auth.From(ctx))
 				return err
 			})
 			return out, err
@@ -140,7 +140,7 @@ func (s *server) articleRuleRoutes() {
 		func(ctx context.Context, _ *struct{}) (*addedOutput, error) {
 			out := &addedOutput{}
 			return out, s.ruleChange(ctx, func(ctx context.Context, tx *q.Queries) (err error) {
-				out.Body.Added, err = articlerules.AddAll(ctx, tx)
+				out.Body.Added, err = articlerules.AddAll(ctx, tx, auth.From(ctx))
 				return err
 			})
 		})
@@ -155,7 +155,7 @@ func (s *server) articleRuleRoutes() {
 			}
 			out := &ruleBody{}
 			return out, s.ruleChange(ctx, func(ctx context.Context, tx *q.Queries) (err error) {
-				out.Body, err = articlerules.Add(ctx, tx, in.SuggestionID, change)
+				out.Body, err = articlerules.Add(ctx, tx, auth.From(ctx), in.SuggestionID, change)
 				return err
 			})
 		})
@@ -164,7 +164,7 @@ func (s *server) articleRuleRoutes() {
 			SuggestionID string `path:"suggestion_id"`
 		}) (*deletedIDOutput, error) {
 			return deletedID(in.SuggestionID), s.ruleChange(ctx, func(ctx context.Context, tx *q.Queries) error {
-				return articlerules.Ignore(ctx, tx, in.SuggestionID)
+				return articlerules.Ignore(ctx, tx, auth.From(ctx), in.SuggestionID)
 			})
 		})
 	// A suggestion's rule may be null, which Huma's nullable tag can't say of a reference
