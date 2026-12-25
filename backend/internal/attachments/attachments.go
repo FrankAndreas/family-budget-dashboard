@@ -248,7 +248,7 @@ func (s Service) Delete(ctx context.Context, me *auth.User, id string) error {
 	return s.Files.Remove(id)
 }
 
-// Sweep deletes pending attachments older than 24 h, and files without a row (an hour old). It returns how many files
+// Sweep deletes pending attachments older than 24 h, and files without a row (an hour old, and not older than the database). It returns how many files
 // were removed. The inbox folder is never touched.
 func (s Service) Sweep(ctx context.Context, now time.Time) (int, error) {
 	ctx = context.WithoutCancel(ctx)
@@ -280,9 +280,13 @@ func (s Service) Sweep(ctx context.Context, now time.Time) (int, error) {
 	for _, id := range ids {
 		known[id] = true
 	}
+	born, err := db.Born(ctx, s.DB)
+	if err != nil {
+		return 0, err
+	}
 	if err := os.MkdirAll(s.Files.Dir, 0o777); err != nil {
 		return 0, err
 	}
-	orphans, err := RemoveOrphans(s.Files.Dir, known, now)
+	orphans, err := RemoveOrphans(s.Files.Dir, known, now, born)
 	return len(gone) + orphans, err
 }

@@ -568,6 +568,7 @@ first schema change.
 | Symptom | Cause | Fix |
 |---|---|---|
 | `budget-backend` restarts with *unable to open database file* | `data/` doesn't belong to `PUID:PGID`, or the IDs in `.env` are wrong (check with `id <user>`) | Fix `.env` or `sudo chown -R <PUID>:<PGID> data`, then `sudo docker-compose up -d` and `sudo docker restart budget-frontend` |
+| The app runs but is empty (no accounts, no bookings) after a change to `compose.yaml` or a move of the folder | `DATABASE_URL` or the `./data` volume names another place, so the app made a new database there. `sudo docker logs budget-backend` says *Receipt files … are older than the database and are kept* if it found your receipts | Put the line back, then `sudo docker-compose up -d` and `sudo docker restart budget-frontend`. Your receipts from before are still there: a new database never deletes files older than itself |
 | The app keeps sending you to the family hub, or the hub sends you back to its start page | The app isn't opened at `https://budget.local.<domain>`, or the hub's `COOKIE_DOMAIN` is missing in its `.env` | Open the app at its `local.<domain>` address; check the hub's `COOKIE_DOMAIN=local.<domain>` |
 | *No access* after logging in | The hub doesn't list the person for the app | In the hub, **Einstellungen → Apps**: the tile needs the key `budget` and the person ticked |
 | *The family hub can't be reached* | `HUB_URL` is wrong or the hub is down | Check `HUB_URL` in the backend's environment (`sudo docker exec budget-backend env \| grep HUB`) and the hub's container |

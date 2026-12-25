@@ -127,6 +127,10 @@ func New(t testing.TB, options ...Option) *World {
 	if err := db.Setup(conn); err != nil {
 		t.Fatal(err)
 	}
+	// Like an installation from before a new database noted when it was made: the tests' files may be older
+	if _, err := conn.Exec("PRAGMA user_version = 0"); err != nil {
+		t.Fatal(err)
+	}
 	settings, err := config.FromEnv(func(name string) (string, bool) {
 		switch name {
 		case "DATABASE_URL":

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -132,8 +133,9 @@ func (f Files) Remove(names ...string) error {
 }
 
 // RemoveOrphans deletes the folder's files whose name is no known id, once they are older than an hour (by file time).
-// Folders stay, with all that is in them. It returns how many were removed.
-func RemoveOrphans(dir string, known map[string]bool, now time.Time) (int, error) {
+// Files older than the database (born: db.Born) can't be left over from it and stay: the database may be a new one, made
+// because DATABASE_URL names the wrong file. Folders stay, with all that is in them. It returns how many were removed.
+func RemoveOrphans(dir string, known map[string]bool, now, born time.Time) (int, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
@@ -142,7 +144,7 @@ func RemoveOrphans(dir string, known map[string]bool, now time.Time) (int, error
 		return 0, err
 	}
 	cutoff := now.Add(-orphanAfter)
-	removed := 0
+	removed, older := 0, 0
 	for _, entry := range entries {
 		if known[entry.Name()] || entry.Name() == inboxFolder {
 			continue
@@ -152,10 +154,18 @@ func RemoveOrphans(dir string, known map[string]bool, now time.Time) (int, error
 		if err != nil || !info.Mode().IsRegular() || !info.ModTime().Before(cutoff) {
 			continue
 		}
+		if info.ModTime().Before(born) {
+			older++
+			continue
+		}
 		if err := os.Remove(path); err != nil {
 			return removed, err
 		}
 		removed++
+	}
+	if older > 0 {
+		slog.Warn("Receipt files the database doesn't know are older than the database and are kept: does DATABASE_URL "+
+			"name the right file?", "files", older, "folder", dir, "database_made", born.Format(time.DateTime))
 	}
 	return removed, nil
 }
