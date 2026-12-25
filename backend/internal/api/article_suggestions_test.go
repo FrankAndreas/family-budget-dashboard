@@ -3,6 +3,7 @@ package api_test
 // tests/test_article_suggestions.py: bookings only propose rules; parents add or ignore them. Invented data.
 
 import (
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/frankandreas/family-budget-dashboard/backend/internal/apitest"
 	"github.com/frankandreas/family-budget-dashboard/backend/internal/articlerules"
 	"github.com/frankandreas/family-budget-dashboard/backend/internal/auth"
+	"github.com/frankandreas/family-budget-dashboard/backend/internal/db"
 	"github.com/frankandreas/family-budget-dashboard/backend/internal/db/q"
 )
 
@@ -20,9 +22,21 @@ func line(name, categoryID string, tagIDs ...string) articlerules.Line {
 	return articlerules.Line{Name: name, CategoryID: categoryID, TagIDs: tagIDs}
 }
 
+// suggest books the lines on an account of this person, as a receipt, and suggests them.
 func (r ruleWorld) suggest(username string, lines ...articlerules.Line) (made int) {
 	r.w.T.Helper()
 	me := auth.FromRow(r.w.Row(username))
+	account, booking := db.NewID(), db.NewID()
+	r.w.Exec("INSERT INTO accounts (id, user_id, name) VALUES (?, ?, ?)", account, me.ID, account)
+	r.w.Exec("INSERT INTO transactions (id, account_id) VALUES (?, ?)", booking, account)
+	for i, line := range lines {
+		item := db.NewID()
+		r.w.Exec("INSERT INTO transaction_items (id, transaction_id, position, name, amount, category_id) VALUES (?, ?, ?, ?, 100, ?)",
+			item, booking, i, line.Name, line.CategoryID)
+		for _, tag := range line.TagIDs {
+			r.w.Exec("INSERT OR IGNORE INTO transaction_item_tags (item_id, tag_id) SELECT ?, id FROM tags WHERE id = ?", item, tag)
+		}
+	}
 	r.write(func(tx *q.Queries) (err error) {
 		made, err = articlerules.Suggest(r.w.T.Context(), tx, me, lines)
 		return err
@@ -235,12 +249,72 @@ func TestTagAndCategoryDelete(t *testing.T) {
 		JSON()["id"].(string)
 	r.suggest("mum", line("Windeln", r.w.CategoryID("Groceries"), kinder), line("Sonnencreme", ferien))
 	client.Delete(base + "/tags/" + kinder).Want(200)
+	// The booking moves to another category, its suggestion stays
+	r.w.Exec("UPDATE transaction_items SET category_id = ? WHERE category_id = ?", r.w.CategoryID("Groceries"), ferien)
 	// A suggestion is only a proposal: it doesn't keep its category from being deleted
 	client.Delete(base + "/categories/" + ferien).Want(200)
 	found := r.listed()
 	if len(found) != 1 || found[0]["name"] != "Windeln" || !reflect.DeepEqual(found[0]["tag_ids"], []any{}) {
 		t.Error(found)
 	}
+}
+
+// A parent's money is private unless shared, and so are the articles on their receipts.
+func TestSuggestionsOnlyFromBookingsTheParentSees(t *testing.T) {
+	r := ruleMum(t)
+	dad := r.w.Register("dad", "PARENT").Headers
+	mumsID, dadsID := r.w.Row("mum").ID, r.w.Row("dad").ID
+	groceries, other := r.w.CategoryID("Groceries"), r.w.CategoryID("Other Expense")
+	kinder := r.tag("Kinder")
+	seen := func(headers apitest.Headers) map[string]string {
+		return byName(r.w.Client(headers).Get(suggestionsPath).Want(200).List())
+	}
+	wantSeen := func(who string, headers apitest.Headers, names ...string) {
+		t.Helper()
+		if got := slices.Sorted(maps.Keys(seen(headers))); !slices.Equal(got, names) {
+			t.Errorf("%s sees %v, want %v", who, got, names)
+		}
+	}
+	r.suggest("mum", line("Geschenk", other), line("Milch", groceries))
+	r.suggest("dad", line("Brot", groceries))
+	wantSeen("mum", r.mum, "Geschenk", "Milch")
+	wantSeen("dad", dad, "Brot")
+
+	// By its id it isn't there for the other parent either
+	hidden := suggestionsPath + "/" + seen(r.mum)["Geschenk"]
+	for _, got := range []*apitest.Response{
+		r.w.Client(dad).Post(hidden+"/add", map[string]any{}), r.w.Client(dad).Delete(hidden),
+	} {
+		if got.Status != 404 || got.Detail() != "Suggestion not found" {
+			t.Errorf("%d %s", got.Status, got.Body)
+		}
+	}
+	wantSeen("mum", r.mum, "Geschenk", "Milch")
+
+	// Add all adds one's own
+	added := r.w.Client(dad).Post(suggestionsPath+"/add-all", nil).Want(200).JSON()
+	if !reflect.DeepEqual(added, map[string]any{"added": 1.0}) {
+		t.Error(added)
+	}
+	if got := r.rules(); !reflect.DeepEqual(got, map[string][]any{"Brot": rule("Groceries")}) {
+		t.Error(got)
+	}
+	wantSeen("mum", r.mum, "Geschenk", "Milch")
+
+	// An article both buy, booked otherwise by mum: how she books it stays hers
+	r.suggest("dad", line("Milch", groceries))
+	wantSeen("dad", dad, "Milch")
+	r.suggest("mum", line("milch ", groceries, kinder))
+	wantSeen("dad", dad)
+	r.suggest("mum", line("Milch", other))
+	wantSeen("dad", dad)
+	wantSeen("mum", r.mum, "Geschenk", "Milch")
+
+	// Shared, dad sees them; no longer shared, not any more
+	r.w.Client(r.mum).Put(base+"/shares/"+dadsID, map[string]any{"level": "VIEW"}).Want(200)
+	wantSeen("dad", dad, "Geschenk", "Milch")
+	r.w.Exec("DELETE FROM shares WHERE owner_id = ?", mumsID)
+	wantSeen("dad", dad)
 }
 
 // A receipt with one article on two lines, one as its rule says and one different, in both orders. Python fails on two

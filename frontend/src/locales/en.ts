@@ -671,7 +671,7 @@ const en: Messages = {
         saveFailed: "The rule couldn't be saved",
         deleteFailed: "The rule couldn't be deleted",
         suggestions: 'New suggestions ({{count}})',
-        suggestionsIntro: 'Articles as they were booked, for articles without a rule (or booked differently from it). Correct them and add them to the rules, or ignore them; they wait until you get to them.',
+        suggestionsIntro: 'Articles as they were booked, for articles without a rule (or booked differently from it). Correct them and add them to the rules, or ignore them; they wait until you get to them. You see only those from bookings you can see; every parent sees the rules.',
         changesRule: 'changes the rule ({{category}})',
         suggestionCategory: 'Category of the suggestion {{name}}',
         suggestionTag: 'Tag {{tag}} for the suggestion {{name}}',

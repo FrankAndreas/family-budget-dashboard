@@ -7,6 +7,8 @@ package q
 
 import (
 	"context"
+	"database/sql"
+	"strings"
 
 	"github.com/frankandreas/family-budget-dashboard/backend/internal/db/stored"
 )
@@ -77,6 +79,90 @@ func (q *Queries) ArticleRules(ctx context.Context) ([]ArticleRule, error) {
 			&i.CreatedAt,
 			&i.NameKey,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const bookedArticleTags = `-- name: BookedArticleTags :many
+SELECT l.item_id, l.tag_id FROM transaction_item_tags l
+JOIN transaction_items i ON i.id = l.item_id JOIN transactions t ON t.id = i.transaction_id
+WHERE t.account_id IN (/*SLICE:account_ids*/?) AND i.category_id IN (SELECT category_id FROM article_rule_suggestions)
+`
+
+func (q *Queries) BookedArticleTags(ctx context.Context, accountIds []sql.NullString) ([]TransactionItemTag, error) {
+	query := bookedArticleTags
+	var queryParams []interface{}
+	if len(accountIds) > 0 {
+		for _, v := range accountIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", strings.Repeat(",?", len(accountIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TransactionItemTag
+	for rows.Next() {
+		var i TransactionItemTag
+		if err := rows.Scan(&i.ItemID, &i.TagID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const bookedArticles = `-- name: BookedArticles :many
+SELECT i.id, i.name, i.category_id FROM transaction_items i JOIN transactions t ON t.id = i.transaction_id
+WHERE t.account_id IN (/*SLICE:account_ids*/?) AND i.category_id IN (SELECT category_id FROM article_rule_suggestions)
+`
+
+type BookedArticlesRow struct {
+	ID         string
+	Name       string
+	CategoryID string
+}
+
+// What the accounts' receipt lines were booked as, of the categories that suggestions have.
+func (q *Queries) BookedArticles(ctx context.Context, accountIds []sql.NullString) ([]BookedArticlesRow, error) {
+	query := bookedArticles
+	var queryParams []interface{}
+	if len(accountIds) > 0 {
+		for _, v := range accountIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", strings.Repeat(",?", len(accountIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:account_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BookedArticlesRow
+	for rows.Next() {
+		var i BookedArticlesRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.CategoryID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -200,24 +286,6 @@ type InsertSuggestionTagParams struct {
 func (q *Queries) InsertSuggestionTag(ctx context.Context, arg InsertSuggestionTagParams) error {
 	_, err := q.db.ExecContext(ctx, insertSuggestionTag, arg.SuggestionID, arg.TagID)
 	return err
-}
-
-const suggestionByID = `-- name: SuggestionByID :one
-SELECT id, name, name_key, category_id, created_at, updated_at FROM article_rule_suggestions WHERE id = ?
-`
-
-func (q *Queries) SuggestionByID(ctx context.Context, id string) (ArticleRuleSuggestion, error) {
-	row := q.db.QueryRowContext(ctx, suggestionByID, id)
-	var i ArticleRuleSuggestion
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.NameKey,
-		&i.CategoryID,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const suggestionTags = `-- name: SuggestionTags :many
