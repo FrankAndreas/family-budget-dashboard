@@ -154,6 +154,9 @@ func create(conn *sql.DB) error {
 	if _, err := tx.Exec(createSchema); err != nil {
 		return fmt.Errorf("db: creating the schema: %w", err)
 	}
+	if err := noteBorn(tx); err != nil {
+		return fmt.Errorf("db: %w", err)
+	}
 	queries := q.New(tx)
 	if err := queries.RecordVersion(context.Background(), Head); err != nil {
 		return fmt.Errorf("db: %w", err)

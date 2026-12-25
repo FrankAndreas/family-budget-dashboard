@@ -262,7 +262,8 @@ func (s Service) Release(ctx context.Context, me *auth.User, id string, service 
 	return Released{Attachment: attachment}, err
 }
 
-// Sweep deletes mails nobody released within 30 days, and waiting files without an entry (an hour old). It returns how
+// Sweep deletes mails nobody released within 30 days, and waiting files without an entry (an hour old, and not older than
+// the database). It returns how
 // many mails went. Scanned photos are never removed here.
 func (s Service) Sweep(ctx context.Context, now time.Time) (int, error) {
 	ctx = context.WithoutCancel(ctx)
@@ -305,7 +306,11 @@ func (s Service) Sweep(ctx context.Context, now time.Time) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	born, err := db.Born(ctx, s.DB)
+	if err != nil {
+		return 0, err
+	}
 	// A file's age is by the real clock
-	_, err = attachments.RemoveOrphans(files.Dir, known, time.Now())
+	_, err = attachments.RemoveOrphans(files.Dir, known, time.Now(), born)
 	return len(gone), err
 }

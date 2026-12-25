@@ -225,7 +225,7 @@ func TestRemoveOrphans(t *testing.T) {
 	if err := os.Symlink("inbox", filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
-	removed, err := attachments.RemoveOrphans(dir, map[string]bool{"known": true}, now)
+	removed, err := attachments.RemoveOrphans(dir, map[string]bool{"known": true}, now, time.Time{})
 	if err != nil || removed != 1 {
 		t.Error(removed, err)
 	}

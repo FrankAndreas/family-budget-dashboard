@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -535,6 +536,10 @@ func TestStartSweepsTheAttachments(t *testing.T) {
 	captureLog(t)
 	startedAndStopped(t)
 	conn := opened(t, url)
+	// As a database that was there before the files
+	if _, err := conn.Exec("PRAGMA user_version = 0"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := conn.Exec(`INSERT INTO attachments (id, filename, content_type, size, sha256, created_at) VALUES
 		('old', 'x', 'image/png', 1, 'x', '2020-01-01 00:00:00.000000')`); err != nil {
 		t.Fatal(err)
@@ -579,6 +584,60 @@ func TestStartSweepsTheAttachments(t *testing.T) {
 		if _, err := os.Stat(filepath.Join(folder, name)); os.IsNotExist(err) != gone {
 			t.Error(name, err)
 		}
+	}
+}
+
+// A new, empty database beside receipts (DATABASE_URL names the wrong file) knows none of them: they stay, at this start
+// and at every later one. What was left since the database was made is swept as ever.
+func TestANewDatabaseKeepsTheReceiptsItFinds(t *testing.T) {
+	url := environment(t)
+	logged := captureLog(t)
+	folder := filepath.Join(filepath.Dir(strings.TrimPrefix(url, "sqlite:///")), "attachments")
+	if err := os.MkdirAll(filepath.Join(folder, "inbox"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put := func(name string, age time.Duration) {
+		t.Helper()
+		path, at := filepath.Join(folder, name), time.Now().Add(-age)
+		if err := errors.Join(os.WriteFile(path, []byte("x"), 0o644), os.Chtimes(path, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantThere := func(when, name string, there bool) {
+		t.Helper()
+		if _, err := os.Stat(filepath.Join(folder, name)); (err == nil) != there {
+			t.Errorf("%s: %s: %v", when, name, err)
+		}
+	}
+	receipts := []string{"receipt", "inbox/mail"}
+	for _, name := range receipts {
+		put(name, 48*time.Hour)
+	}
+	for _, when := range []string{"first start", "second start"} {
+		startedAndStopped(t)
+		for _, name := range receipts {
+			wantThere(when, name, true)
+		}
+	}
+	if !strings.Contains(logged.String(), "older than the database") {
+		t.Errorf("logged %q", logged)
+	}
+	// The database is a day old: what an upload left since then goes
+	conn := opened(t, url)
+	if _, err := conn.Exec(fmt.Sprintf("PRAGMA user_version = %d", time.Now().Add(-24*time.Hour).Unix())); err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	left := []string{"left", "inbox/left"}
+	for _, name := range left {
+		put(name, 2*time.Hour)
+	}
+	startedAndStopped(t)
+	for _, name := range receipts {
+		wantThere("a day later", name, true)
+	}
+	for _, name := range left {
+		wantThere("a day later", name, false)
 	}
 }
 
