@@ -82,6 +82,34 @@ updates:
       npm-non-major:
         update-types: ["minor", "patch"]
 
+  # Browser tests (Playwright)
+  - package-ecosystem: "npm"
+    directory: "/e2e"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    # Wait a few days after a release before proposing it
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    labels:
+      - "dependencies"
+      - "e2e"
+    commit-message:
+      prefix: "chore(e2e)"
+      include: "scope"
+    assignees:
+      - "FrankAndreas"
+    groups:
+      # Playwright's packages must have the same version
+      playwright:
+        patterns:
+          - "@playwright/test"
+          - "playwright-core"
+      # Minor and patch updates in one PR; majors still come one by one
+      npm-non-major:
+        update-types: ["minor", "patch"]
+
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"
