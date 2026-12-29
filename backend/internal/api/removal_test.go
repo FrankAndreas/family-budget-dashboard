@@ -174,3 +174,41 @@ func TestRemovalDeletesATaggedInvestment(t *testing.T) {
 		}
 	}
 }
+
+// Go only: Python answers 500 and changes nothing when the removed person's account has imported bank lines, so the
+// table has no such case.
+func TestRemovalDeletesThePersonsBankLines(t *testing.T) {
+	const dadIBAN = "CH5604835012345678009"
+	w, mum, household := household(t)
+	dad := w.Register("dad", "PARENT").Headers
+	dadID := w.UserID(mum, "dad")
+	ibanAccount(w, dad, "Dad bank", dadIBAN)
+	bankRun(w, mum, twoLineFile).Want(200)
+	dadFile := bankFile(
+		bankCSVLine("Laden Muster", "-7.5", "2026-09-04", dadIBAN, "992.5"),
+		bankCSVLine("Lohn Muster", "30", "2026-09-05", dadIBAN, "1022.5"),
+	)
+	if n := importedCount(t, bankRun(w, dad, dadFile)); n != 2 {
+		t.Fatalf("%v", n)
+	}
+	// A line without its booking goes, too
+	w.Exec("UPDATE bank_rows SET transaction_id = NULL WHERE amount = 3000")
+	kept := bankRowValues(w)[:2]
+
+	removeMember(w, mum, dadID, nil).Want(200)
+
+	if got := bankRowValues(w); !reflect.DeepEqual(got, kept) {
+		t.Errorf("%v, want only the other parent's %v", got, kept)
+	}
+	if got := column(w, "SELECT id FROM users WHERE username = 'dad'"); len(got) != 0 {
+		t.Errorf("%v", got)
+	}
+	if got := column(w, "SELECT DISTINCT account_id FROM transactions"); !reflect.DeepEqual(got, []string{household}) {
+		t.Errorf("%v", got)
+	}
+	// The statement can be imported again: its lines are no longer known
+	ibanAccount(w, mum, "Dad bank", dadIBAN)
+	if n := importedCount(t, bankRun(w, mum, dadFile)); n != 2 {
+		t.Errorf("%v", n)
+	}
+}
