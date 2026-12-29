@@ -12,10 +12,9 @@ import (
 )
 
 // Delete deletes the person's row and data in the caller's transaction, children before parents (the links are
-// enforced): their accounts with all bookings, budgets, wishes, settlements and shares. Household expenses tagged with
-// them stay without the tag, splits stop naming them. Their investments and planned costs must be gone or moved before
-// (ownership.ApplyDecisions). An account with imported bank lines stops it with a fault, as in Python: nothing is
-// deleted then. removeAfterCommit are the receipt files of the deleted bookings.
+// enforced): their accounts with all bookings and bank lines, budgets, wishes, settlements and shares. Household
+// expenses tagged with them stay without the tag, splits stop naming them. Their investments and planned costs must be
+// gone or moved before (ownership.ApplyDecisions). removeAfterCommit are the receipt files of the deleted bookings.
 func Delete(ctx context.Context, tx *q.Queries, id string) (removeAfterCommit []string, err error) {
 	person := sql.NullString{String: id, Valid: true}
 	// The payments stay on the other parent's account; the settlement records go with the person, first, because they
@@ -34,6 +33,9 @@ func Delete(ctx context.Context, tx *q.Queries, id string) (removeAfterCommit []
 			return nil, err
 		}
 		removeAfterCommit = append(removeAfterCommit, files...)
+		if err := tx.DeleteBankRowsOfAccount(ctx, account.ID); err != nil {
+			return nil, err
+		}
 		if err := tx.DeleteTransactionsOfAccount(ctx, of); err != nil {
 			return nil, err
 		}
