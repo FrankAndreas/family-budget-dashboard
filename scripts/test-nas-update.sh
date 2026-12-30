@@ -234,6 +234,9 @@ case "$fault:$called" in
     # A copy cut off without an error: in the first backup, or in the one from the stopped backend
     cut-backup:*" exec "*"backup -"*) (real "$@") | head -c 20000; exit 0 ;;
     cut-second-backup:"docker run "*"--volumes-from"*"backup -"*) (real "$@") | head -c 20000; exit 0 ;;
+    # The same, but only the first time
+    cut-backup-once:*" exec "*"backup -"* | cut-second-backup-once:"docker run "*"--volumes-from"*"backup -"*)
+        if mkdir "$tmp/cut-once" 2>/dev/null; then (real "$@") | head -c 20000; exit 0; fi ;;
     # The backend ends while the first backup is made in its container, which Docker reports by the exit code alone
     exec-dies:"docker exec "*"backup -"*) head -c 5000 /dev/zero; exit 137 ;;
     # Another app's database, and one with a page overwritten: both whole, as far as their size goes
@@ -415,7 +418,8 @@ update() { # [fault] [option]...: runs the script; its output in $tmp/output, it
     rm -f "$tmp/gone"
     code=0
     # In a session and process group of its own, as from a terminal
-    (cd / && PATH="$bin:$PATH" HEALTH_TIMEOUT="${timeout:-20}" exec setsid bash "$app/nas-update.sh" "$@") </dev/null >"$tmp/output" 2>&1 &
+    rm -rf "$tmp/cut-once"
+    (cd / && PATH="$bin:$PATH" HEALTH_TIMEOUT="${timeout:-20}" BACKUP_PAUSE=0 exec setsid bash "$app/nas-update.sh" "$@") </dev/null >"$tmp/output" 2>&1 &
     echo $! > "$tmp/group"
     echo $! >> "$tmp/sessions"
     { wait $! || code=$?; } 2>/dev/null
@@ -964,6 +968,21 @@ old_backups() { # the newest 5 and all of the last 7 days stay; what rollbacks h
     same "root only" "$(stat -c %a "$app/db-backups" "$app/logs" | paste -sd ' ')" "700 700"
 }
 
+cut_off_once() { # a busy NAS: the first copy comes without its end, the next one is whole
+    local fault
+    for fault in cut-backup-once cut-second-backup-once; do
+        start python backend
+        name_image backend-go
+        update "$fault"
+        same "exit code" "$code" 0
+        same "tried again once" "$(grep -c "trying again" "$tmp/output")" 1
+        backend_is go
+        same "one whole backup" "$(people_in "$(find "$app/db-backups" -name '*.gz')")" "Annika"
+        same "people" "$(people)" "Annika"
+        untouched
+    done
+}
+
 cut_off_backup() {
     local before
     start python backend
@@ -971,6 +990,7 @@ cut_off_backup() {
     before=$(restarts)
     update cut-backup
     same "exit code" "$code" 1
+    same "tried again twice" "$(grep -c "trying again" "$tmp/output")" 2
     says "database backup failed, not updating"
     backend_is python
     same "never stopped" "$(restarts)" "$before"
@@ -985,6 +1005,7 @@ cut_off_second_backup() { # the one from the stopped backend
     name_image backend-go
     update cut-second-backup
     same "exit code" "$code" 1
+    same "tried again twice" "$(grep -c "trying again" "$tmp/output")" 2
     says "started again"
     backend_is python
     same "the first backup is kept" "$(backups)" 1
@@ -2105,7 +2126,7 @@ all="help_text wanted_images python_to_go python_to_broken_go python_to_wrecking
     compose_file_with_a_mistake_after_a_cut busybox_as_root links_in_the_receipts_folder the_receipts_folder_is_a_link
     frontend_breaks_after_a_cut old_used_after_a_cut up_fails_after_a_cut used_then_backend_broke
     used_then_restart_fails odd_file_names
-    backend_ends_during_the_backup"
+    backend_ends_during_the_backup cut_off_once"
 # shellcheck disable=SC2046  # names, split on purpose
 [ $# -gt 0 ] || set -- $(tr -s ' \n' '\n' <<<"$all" | awk -v part="${PART:-1/1}" 'BEGIN { split(part, p, "/") } NR % p[2] == p[1] % p[2]')
 for name in "$@"; do
